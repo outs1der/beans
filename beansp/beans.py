@@ -4258,7 +4258,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
             ato = int(self.train)  # array "train" offset
             for _i in np.arange(np.shape(self.last)[0]):
                 ptot, model = self.lnlike(
-                    self.last[_i, :], None, self.y, self.yerr, components=True
+                    self, self.last[_i, :], None, self.y, self.yerr, components=True
                 )
 
                 if model is None:
