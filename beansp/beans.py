@@ -138,7 +138,7 @@ PARAM_LATEX = {
     "X": r"\ensuremath{X}",
     "Z": r"\ensuremath{Z_{\rm CNO}}",
     "Q_b": r"\ensuremath{Q_b}",
-    "d": r"\ensuremath{d}",
+    "dist": r"\ensuremath{d}",
     "xi_b": r"\ensuremath{\xi_b}",
     "xi_p": r"\ensuremath{\xi_p}",
     "M": r"\ensuremath{M_{\rm NS}}",
@@ -160,7 +160,7 @@ UNIT_LATEX = {
     "X": r"",
     "Z": r"",
     "Q_b": r"MeV/nucleon",
-    "d": r"kpc",
+    "dist": r"kpc",
     "xi_b": r"",
     "xi_p": r"",
     "M": r"$M_\odot$",
@@ -1604,7 +1604,7 @@ class Beans:
 
         self.train = self.obsname is not None
 
-        self.bstart_err = BSTART_ERR.to("d").value
+        self.bstart_err = BSTART_ERR.to("dist").value
         self.M_NS = DEFAULT_THETA["M_NS"]
         self.R_NS = DEFAULT_THETA["R_NS"]
 
@@ -4488,7 +4488,9 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
             #     "$d$ (kpc)", "$\\xi_b$", "$\\xi_p$"])\
             fig = self.cc.plotter.plot(
                 columns=[
-                    PARAM_LATEX[x] for x in ["X", "Z", "Q_b", "d", "xi_b", "xi_p"]
+                    PARAM_LATEX[x]
+                    for x in self.tuple_order
+                    if x in ["X", "Z", "Q_b", "dist", "xi_b", "xi_p"]
                 ],
                 figsize=(max(figsize), max(figsize)),
             )
