@@ -17,10 +17,6 @@ import pickle
 import string
 import sys
 import time
-from configparser import ConfigParser
-from importlib.metadata import version
-from math import erf
-from multiprocessing import cpu_count
 
 # import pkg_resources  # part of setuptools
 import astropy.constants as const
@@ -28,10 +24,14 @@ import astropy.units as u
 import emcee
 import matplotlib.pyplot as plt
 import numpy as np
-
-# don't show the annoying np.float64(...
-np.set_printoptions(legacy="1.25")
 import pandas as pd
+
+np.set_printoptions(legacy="1.25")  # don't show the annoying np.float64(...
+from configparser import ConfigParser
+from importlib.metadata import version
+from math import erf
+from multiprocessing import cpu_count
+
 from astropy.table import MaskedColumn, Table
 from astropy.time import Time
 from chainconsumer import *
@@ -4434,9 +4434,9 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 logger.warning("skipping plot display")
 
         # ---------------------------------------------------------------------#
-        if ("mrcorner" in options) & (self.ndim < 8):
+        if ("mrcorner" in options) & ("M_NS" or "R_NS" not in self.theta):
             logger.error("cant show M-R posteriors as one or both of M & R are fixed")
-        elif "mrcorner" in options:
+        elif ("mrcorner" in options) & ("M_NS" and "R_NS" in self.theta):
             # mrgr = np.column_stack((mass, radius, gravity, redshift))
 
             # plot with chainconsumer:
