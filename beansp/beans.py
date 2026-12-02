@@ -4434,9 +4434,15 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 logger.warning("skipping plot display")
 
         # ---------------------------------------------------------------------#
-        if ("mrcorner" in options) & ("M_NS" or "R_NS" not in self.theta):
+        if ("mrcorner" in options) and (
+            ("M_NS" not in self.theta) or ("R_NS" not in self.theta)
+        ):
             logger.error("cant show M-R posteriors as one or both of M & R are fixed")
-        elif ("mrcorner" in options) & ("M_NS" and "R_NS" in self.theta):
+        elif (
+            ("mrcorner" in options)
+            and ("M_NS" in self.theta)
+            and ("R_NS" in self.theta)
+        ):
             # mrgr = np.column_stack((mass, radius, gravity, redshift))
 
             # plot with chainconsumer:
