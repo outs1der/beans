@@ -8,32 +8,37 @@
 """Main module. This has functions that do the sampling, save the chains, and analyse the results."""
 
 ## Python packages required:
+import string
+
 import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm
 import numpy as np
 
 # don't show the annoying np.float64(...
 np.set_printoptions(legacy="1.25")
-import pandas as pd
-import emcee
-import astropy.units as u
-import astropy.constants as const
-from astropy.table import Table, MaskedColumn
-from astropy.time import Time
-from matplotlib.ticker import MaxNLocator
-from scipy.interpolate import splrep, BSpline, splint
-from chainconsumer import *
-from multiprocessing import cpu_count
-from math import erf
-import os, sys
-import logging
+import ast
 import gzip
+import logging
+import os
+import pickle
+import sys
 import time
 from configparser import ConfigParser
-import pickle
 
 # import pkg_resources  # part of setuptools
 from importlib.metadata import version
+from math import erf
+from multiprocessing import cpu_count
+
+import astropy.constants as const
+import astropy.units as u
+import emcee
+import pandas as pd
+from astropy.table import MaskedColumn, Table
+from astropy.time import Time
+from chainconsumer import *
+from matplotlib.ticker import MaxNLocator
+from scipy.interpolate import BSpline, splint, splrep
 
 try:
     # this will fail if the package is not pip-installed
@@ -90,14 +95,23 @@ MIN_SAMPLES_PLOT = 1000  # don't show posteriors or predictions if you have fewe
 # Some constants & standard units
 
 BSTART_ERR = 10 * u.min  # Default uncertainty for burst start times
-M_NS = 1.4  # canonical NS mass [M_sun]
-R_NS = 11.2  # canonical NS mass [km]
 FLUX_U, FLUX_U_LATEX = (
     1e-9 * u.erg / u.cm**2 / u.s,
     r"$10^{-9}\,{\rm erg\,cm^{-2}\,s^{-1}}$",
 )
 FLUEN_U, FLUEN_U_LATEX = 1e-6 * u.erg / u.cm**2, r"$10^{-6}\,{\rm erg\,cm^{-2}}$"
-
+DEFAULT_THETA = {
+    "X": 0.41,
+    "Z": 0.0151,
+    "Q_b": 0.6,
+    "dist": 3.2,
+    "xi_b": 1.0,
+    "xi_p": 1.6,
+    "M_NS": 1.5,
+    "R_NS": 11.8,
+    "f_t": 1.0,
+}
+DEFAULT_TUPLE_ORDER = ("X", "Z", "Q_b", "dist", "xi_b", "xi_p", "M_NS", "R_NS", "f_t")
 # Adopted value of the Eddington luminosity/peak luminosity of PRE bursts
 # (preliminary values from Galloway et al. 2026, in prep)
 
@@ -202,7 +216,7 @@ except:
 # multiepoch_mcmc is required to use the grid_interp model
 has_multiepoch_mcmc = True
 try:
-    # TODO perhaps pull the path from an environment variable instead
+    # TODO: perhaps pull the path from an environment variable instead
     sys.path.append("/Users/duncan/python/multiepoch_mcmc")
     from multiepoch_mcmc import grid_interpolator
 
@@ -360,15 +374,17 @@ def lnZprior(z):
     )
 
 
-def prior_func(theta_in, latex=False):
+def prior_func(bean, theta_in, latex=False):
     """
     This function is the default prior and implements a simple box prior
     for all the parameters. Notably the systematic error on the burst
     times is limited to 10, which gives a maximum absolute error on the
     times of 10*BSTART_ERR = 100 min
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
+    :param order: parameter vector that contains the order of theta_in tuple
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
 
     :return: prior probability
@@ -388,8 +404,27 @@ def prior_func(theta_in, latex=False):
             "$U[1,10]$",
         ]
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra) :]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
+
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
@@ -410,7 +445,7 @@ def prior_func(theta_in, latex=False):
         return -np.inf
 
 
-def prior_kepler(theta_in, latex=False):
+def prior_kepler(bean, theta_in, latex=False):
     """
     This function applies a more restrictive prior suitable for use with
     the corr_kepler correction function, which is only defined over the
@@ -418,6 +453,7 @@ def prior_kepler(theta_in, latex=False):
 
     Otherwise identical to :func:`beans.prior_func`;
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -439,8 +475,27 @@ def prior_kepler(theta_in, latex=False):
             "$U[1,10]$",
         ]
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra) :]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
+
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
@@ -461,12 +516,13 @@ def prior_kepler(theta_in, latex=False):
         return -np.inf
 
 
-def prior_mr(theta_in, latex=False):
+def prior_mr(bean, theta_in, latex=False):
     """
     This function implements a simple box prior for all the parameters
     excluding mass and radius, which comes instead from
     :meth:`Beans.mr_prior` as also used for prior_1808.
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, *mass*, *radius*, and (optionally) *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -488,8 +544,27 @@ def prior_mr(theta_in, latex=False):
             "$U[1,10]$",
         ]
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra) :]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
+
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
@@ -508,7 +583,7 @@ def prior_mr(theta_in, latex=False):
         return -np.inf
 
 
-def prior_1808(theta_in, latex=False):
+def prior_1808(bean, theta_in, latex=False):
     """
     This function implements a simple box prior for all the parameters
     excluding mass and radius, which comes instead from
@@ -518,6 +593,7 @@ def prior_1808(theta_in, latex=False):
     This prior is explicitly intended for use with SAX J1808.4-3658, and
     should only be used with extreme caution in other cases!
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, *mass*, *radius*, and (optionally) *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -539,8 +615,27 @@ def prior_1808(theta_in, latex=False):
             "$U[1,10]$",
         ]
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra) :]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
+
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
@@ -559,22 +654,45 @@ def prior_1808(theta_in, latex=False):
         return -np.inf
 
 
-def prior_1820_30(theta_in, latex=False):
+def prior_1820_30(bean, theta_in, latex=False):
     """
     This function implements a simple box prior for all the parameters
 
-    This prior is explicitly intended for use with 4U 1820-30, and
-    should only be used with extreme caution in other cases!
+    This prior is explicitly intended for use with 4U 1820-30
 
-    :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
-      *xi_p*, and (optionally) *mass*, *radius*, and *f_t*
+    :param bean: bean object containing all information about current run
+    :param theta_in: Dictionary or tuple containing simulation parameters, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
+      *xi_p*, *mass*, *radius*, and *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
 
     :return: prior probability
     """
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [1.4, 10.5, 1.0][len(extra) :]
+    default_theta = bean.default_theta
+
+    # Theta_in is passed as tuple from emcee, so need to convert to dictionary
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    # Need to call dict() so that self.theta isnt modified if passed as theta_in
+    else:
+        theta = dict(theta_in)
+
+    # Replace missing theta values with default values from bean.default_theta
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
@@ -624,13 +742,38 @@ def prior_1820_30(theta_in, latex=False):
         return -np.inf
 
 
-def prior_grid(theta_in, latex=False):
+def tuple_to_dict(theta_tuple, tuple_order):
+    # Converts tuple to dictionary
+    # Need to know the order of the tuple so keys can be mapped correctly
+    theta_dict = {}
+
+    i = 0
+    for param in tuple_order:
+        theta_dict[param] = theta_tuple[i]
+        i += 1
+
+    return theta_dict
+
+
+def dict_to_tuple(theta_dict, tuple_order):
+    # Converts dictionary to a tuple in a set order
+    # Need to know the order of the tuple so values can be mapped correctly
+    theta_list = []
+
+    for param in tuple_order:
+        theta_list.append(theta_dict[param])
+    theta_tuple = tuple(theta_list)
+    return theta_tuple
+
+
+def prior_grid(bean, theta_in, latex=False):
     """
     This function is to accompany grid_interp and implements a simple
     box prior for all the parameters, respecting the grid range
 
     Otherwise identical to :func:`beans.prior_func`;
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -655,24 +798,31 @@ def prior_grid(theta_in, latex=False):
     c = const.c.to("cm s-1")
     G = const.G.to("cm3 g-1 s-2")
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra) :]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
 
-    R = radius * 1e5 * u.cm  # cgs
-    M = mass * const.M_sun.to("g")  # cgs
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    R = theta["R_NS"] * 1e5 * u.cm  # cgs
+    M = theta["M_NS"] * const.M_sun.to("g")  # cgs
     redshift = np.power((1 - (2 * G * M / (R * c**2))), -0.5).value
     gravity = (M * redshift * G / R**2 / (u.cm / u.s**2)).value / 1e14  # cgs
 
     # upper bound and lower bounds of each parameter defined here. Bounds are
     # determined by the limits of the grid
     if (
-        (0.64 <= X <= 0.76)
-        and (0.0025 <= Z <= 0.03)
-        and (0.0 <= Q_b <= 0.6)
-        and (1 < dist < 20)
-        and (0.01 < xi_b < 2)
-        and (0.01 < xi_p < 10)
-        and (1 <= f_t < 10)
+        (0.64 <= theta["X"] <= 0.76)
+        and (0.0025 <= theta["Z"] <= 0.03)
+        and (0.0 <= theta["Q_b"] <= 0.6)
+        and (1 < theta["dist"] < 20)
+        and (0.01 < theta["xi_b"] < 2)
+        and (0.01 < theta["xi_p"] < 10)
+        and (1 <= theta["f_t"] < 10)
         and (1.86 < gravity < 3.45)
     ):
         return 0.0
@@ -680,15 +830,16 @@ def prior_grid(theta_in, latex=False):
         return -np.inf
 
 
-def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
+def lnlike_nosys(bean, theta_in, x, y, yerr, components=False):
     """
     Calculate the "model" likelihood for the current walker position
     Calls runmodel which actually runs the model, either generating a
     burst train, or a set of runs for "ensemble" mode. Then extracts the
     relevant model outputs and calculates the likelihood.
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
-      *xi_p* and (optionally) *mass* & *radius*,
+      *xi_p*, *mass* & *radius*,
     :param x: the "independent" variable, passed to lnlike
     :param y: the "dependent" variable (i.e. measurements), passed to lnlike
     :param yerr: error estimates on y
@@ -697,17 +848,17 @@ def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
     """
 
     # define theta_in = model parameters, which we define priors for
-
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius = extra + [self.M_NS, self.R_NS][len(extra) :]
+    if type(theta_in) is not dict:
+        theta_tuple = theta_in
+        theta_in = tuple_to_dict(theta_tuple, bean.tuple_order)
 
     # call model (function runmodel, in run_model.py) to generate the burst
     # train, or the set of bursts (for "ensemble" mode. In earlier versions
     # the corresponding IDL function was defined as
     # modeldata(base, z, x, r1, r2 ,r3)
 
-    assert np.allclose(y, self.y)
-    model, valid, model2 = runmodel(theta_in, self, debug=False)
+    assert np.allclose(y, bean.y)
+    model, valid, model2 = runmodel(theta_in, bean, debug=False)
     if not valid:
         return -np.inf, model
 
@@ -718,15 +869,15 @@ def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
     # cpts = (self.y - (model)) ** 2 * inv_sigma2 - (np.log(inv_sigma2))
     # cpts = (self.y - model[:self.ly]) ** 2 * self.inv_sigma2 - self.log_inv_sigma2
     cpts = (
-        -0.5 * (self.y - model[: self.ly]) ** 2 * self.inv_sigma2 + self.log_2pi_sigma2
+        -0.5 * (bean.y - model[: bean.ly]) ** 2 * bean.inv_sigma2 + bean.log_2pi_sigma2
     )
 
     # if the peak fluxes are defined, add the components for the
     # likelihood here. First the lower limits for the non-PRE bursts:
 
-    for _i in self.non_pre:
+    for _i in bean.non_pre:
         _log_arg = 0.5 - 0.5 * erf(
-            (self.bpflux[_i] - model2["F_Edd"][0]) / model2["F_Edd"][1]
+            (bean.bpflux[_i] - model2["F_Edd"][0]) / model2["F_Edd"][1]
         )
         if _log_arg == 0.0:
             return -np.inf, model
@@ -734,12 +885,12 @@ def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
 
     # and then for the PRE bursts
 
-    for _i in self.pre:
+    for _i in bean.pre:
         cpts = np.append(
             cpts,
             -0.5
             * (
-                ((self.bpflux[_i] - model2["F_Edd"][0]) / model2["F_Edd"][1]) ** 2
+                ((bean.bpflux[_i] - model2["F_Edd"][0]) / model2["F_Edd"][1]) ** 2
                 + np.log(2.0 * np.pi * model2["F_Edd"][1] ** 2)
             ),
         )
@@ -762,6 +913,7 @@ def lnlike_sys(bean, theta_in, x, y, yerr, components=False):
     factor for the burst times. If you want to run with that
     you need to swap this function out for :meth:`Beans.lnlike` in :meth:`Beans.lnprob`
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
     :param x: the "independent" variable, passed to lnlike
@@ -772,9 +924,14 @@ def lnlike_sys(bean, theta_in, x, y, yerr, components=False):
     """
 
     # define theta_in = model parameters, which we define priors for
+    if type(theta_in) is not dict:
+        theta_tuple = theta_in
+        theta_in = tuple_to_dict(theta_tuple, bean.tuple_order)
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [bean.M_NS, bean.R_NS, 1.0][len(extra) :]
+    if "f_t" in theta_in.keys():
+        f_t = theta_in["f_t"]
+    else:
+        f_t = bean.default_theta["f_t"]
 
     # call model (function runmodel, in run_model.py) to generate the burst
     # train, or the set of bursts (for "ensemble" mode. In earlier versions
@@ -1130,7 +1287,8 @@ class Beans:
         interp="linear",
         smooth=0.02,
         model=settle,
-        theta=(0.41, 0.0151, 0.6, 3.2, 1.0, 1.6, 1.5, 11.8),
+        theta=None,
+        fixed=None,
         sampler="emcee",
         fluen=True,
         alpha=False,
@@ -1169,9 +1327,9 @@ class Beans:
           'linear', or 'spline'
         :param smooth: smoothing factor for spline interpolation
         :param model: burst model to use, one of settle or grid_interp
-        :param theta: initial centroid values for walker model parameters, with
-          *X*, *Z*, *Q_b*, *d*, *xi_b*, *xi_p*, and (optionally) *mass*,
-          *radius*, & *f_t*
+        :param theta: dictionary containing initial centroid values for walker model parameters, with
+          *X*, *Z*, *Q_b*, *d*, *xi_b*, *xi_p*, *mass*, *radius*, & *f_t*
+        :param fixed: dictionary containing fixed values for walker model parameters, accepts the same keys as theta
         :param fluen: set to True (default) to include the fluences in the
           data for comparison, or False to omit
         :param alpha: set to True to include the alphas in the
@@ -1291,7 +1449,61 @@ class Beans:
             self.train_model = punkt_train
             self.maxgap = maxgap
 
+        # We want theta to be a dictionary
+        # Not a good idea to have a mutable type have a default value
+        # Therefore need to check which values have been input, and use default for the missing required parameters
+
+        # If no theta provided, use default theta
+        if theta is None:
+            theta = DEFAULT_THETA
+            tuple_order = DEFAULT_TUPLE_ORDER
+
+        # If theta provided but no fixed, use default theta for missing keys
+        elif (type(theta) is dict) & (fixed is None):
+            tuple_order = tuple(theta.keys())
+            for key in DEFAULT_THETA:
+                if key not in theta:
+                    logger.info(
+                        "No value provided for {}. Using default value.".format(key)
+                    )
+        # If theta and fixed provided, use fixed for keys in fixed, and default for missing keys in theta
+        elif (type(theta) is dict) & (type(fixed) is dict):
+            tuple_order = tuple(theta.keys())
+            for key in DEFAULT_THETA:
+                if key in fixed:
+                    DEFAULT_THETA[key] = fixed[key]
+                    logger.info("Fixing {} value for MCMC.".format(key))
+                elif key not in theta:
+                    logger.info(
+                        "No value provided for {}. Using default value.".format(key)
+                    )
+        # If theta is tuple, convert to dict using default tuple order
+        # Important for backwards compatibility with older versions of beans
+        elif type(theta) is tuple:
+            match len(theta):
+                case 6:
+                    tuple_order = DEFAULT_TUPLE_ORDER[:6]
+                case 7:
+                    tuple_order = DEFAULT_TUPLE_ORDER[:7]
+                case 8:
+                    tuple_order = DEFAULT_TUPLE_ORDER[:8]
+                case 9:
+                    tuple_order = DEFAULT_TUPLE_ORDER
+                case _:
+                    logger.error("Theta tuple of invalid length.")
+                    return
+            theta_tuple = theta
+            theta = tuple_to_dict(theta_tuple, tuple_order)
+        else:
+            logger.error(
+                "Invalid theta value supplied. Please check input is of type dict or tuple."
+            )
+            return
+
         self.theta = theta
+        self.fixed = fixed
+        self.tuple_order = tuple_order
+        self.default_theta = DEFAULT_THETA
 
         self.numburstssim = numburstssim
         self.lnprior = prior
@@ -1370,10 +1582,10 @@ class Beans:
         # we want to record whether we're including systematic errors
         # here; previously this was via the (boolean) has_systematic
 
-        self.ndim = len(self.theta)
-        if (self.ndim < NDIM_MIN) | (self.ndim > NDIM_MAX):
-            logger.error("number of dimensions of input parameter vector should be 6-9")
-            return
+        self.ndim = len(self.theta.keys())
+        # if (self.ndim < NDIM_MIN) | (self.ndim > NDIM_MAX):
+        #     logger.error("number of dimensions of input parameter vector should be 6-9")
+        #     return
         self.num_systematic = self.ndim - (NDIM_MAX - 1)
         if (self.num_systematic > 0) & (not LNPROB_USES_LNLIKE_SYS):
             logger.warning("""likelihood calculation does not currently support systematic errors;
@@ -1393,8 +1605,8 @@ class Beans:
         self.train = self.obsname is not None
 
         self.bstart_err = BSTART_ERR.to("d").value
-        self.M_NS = M_NS
-        self.R_NS = R_NS
+        self.M_NS = DEFAULT_THETA["M_NS"]
+        self.R_NS = DEFAULT_THETA["R_NS"]
 
         self.matches = None
 
@@ -1502,7 +1714,7 @@ class Beans:
             logger.error("need to include fluences as well as alphas")
             return
 
-        if self.lnprior(self.theta) == -np.inf:
+        if self.lnprior(self, self.theta) == -np.inf:
             logger.error("supplied parameter vector is excluded by the prior")
             return
 
@@ -1515,7 +1727,6 @@ class Beans:
         # # -------------------------------------------------------------------------#
         if test_model:
             logger.info("testing the model works & is valid ...")
-
             test, valid, test2 = runmodel(
                 self.theta, self, debug=False
             )  # set debug to True for testing
@@ -1610,8 +1821,26 @@ Initial parameters:
         :param indent: number of characters to indent the string from the left
         """
 
-        X, Z, Q_b, dist, xi_b, xi_p, *extra = theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra) :]
+        if type(theta) is not dict:
+            theta_dict = tuple_to_dict(theta, self.tuple_order)
+        else:
+            theta_dict = self.default_theta
+
+        for key in theta_dict.keys():
+            if key in theta:
+                theta_dict[key] = theta[key]
+
+        X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+            theta_dict["X"],
+            theta_dict["Z"],
+            theta_dict["Q_b"],
+            theta_dict["dist"],
+            theta_dict["xi_b"],
+            theta_dict["xi_p"],
+            theta_dict["M_NS"],
+            theta_dict["R_NS"],
+            theta_dict["f_t"],
+        )
 
         result = """#X = {:.3f} \\ hydrogen mass fraction
 #Z = {:.5f} \\ CNO mass fraction
@@ -1622,11 +1851,7 @@ Initial parameters:
             X, Z, Q_b, dist, xi_b, xi_p
         )
         result = result + "\n#M_NS = {:.3f} M_sun \\ neutron star mass".format(mass)
-        if len(theta) <= 6:
-            result += " (fixed)"
         result = result + "\n#R_NS = {:.3f} km \\ neutron star radius".format(radius)
-        if len(theta) <= 7:
-            result += " (fixed)"
         if self.num_systematic == 1:
             return (
                 result
@@ -1716,6 +1941,8 @@ Initial parameters:
             # Config.add_section("emcee")
             Config.add_section("sampler")
             Config.set("sampler", "theta", str(self.theta))
+            Config.set("sampler", "fixed", str(self.fixed))
+            Config.set("sampler", "tuple_order", str(self.tuple_order))
             Config.set("sampler", "numburstssim", str(self.numburstssim))
             Config.set("sampler", "prior", str(self.lnprior))
             Config.set("sampler", "corr", str(self.corr))
@@ -1765,7 +1992,6 @@ Initial parameters:
         config.read(file)
 
         # Loop over sections, attributes
-
         for section in config.sections():
             # print("Section: %s" % section)
             if section == "emcee":
@@ -1776,15 +2002,13 @@ Initial parameters:
                 #     "x %s:::%s:::%s"
                 #     % (option, config.get(section, option), str(type(option))))
                 if option == "theta":
-                    setattr(
-                        self,
-                        option,
-                        tuple(
-                            map(float, config.get(section, option)[1:-1].split(", "))
-                        ),
-                    )
+                    setattr(self, option, ast.literal_eval(config.get(section, option)))
+                elif option == "fixed":
+                    setattr(self, option, ast.literal_eval(config.get(section, option)))
                 elif option in float_params:
                     setattr(self, option, config.getfloat(section, option))
+                elif option == "tuple_order":
+                    setattr(self, option, ast.literal_eval(config.get(section, option)))
                 elif option == "prior":
                     function_name = config.get(section, option).split(" ")[1]
                     if function_name != str(self.lnprior).split(" ")[1]:
@@ -1919,7 +2143,13 @@ Initial parameters:
           (from :meth:`Beans.lnlike`)
         """
 
-        lp = self.lnprior(theta_in)
+        # Checks if type(theta_in) is in correct form for prior functions
+        # Converts it to a dictionary if not
+        if type(theta_in) is not dict:
+            theta_tuple = theta_in
+            theta_in = tuple_to_dict(theta_tuple, self.tuple_order)
+
+        lp = self.lnprior(self, theta_in)
         # Check if the parameters are consistent with the prior, and skip
         # the model run it if not
         if not np.isfinite(lp):
@@ -1970,9 +2200,28 @@ Initial parameters:
         ls = "-"
         if self.interp == "spline":
             ls = ""
+        # Need to rename incase self.theta is passed to prior to keep input theta static
+        default_theta = bean.default_theta
+        if type(self.theta) is not dict:
+            theta = tuple_to_dict(self.theta, bean.tuple_order)
+        else:
+            theta = dict(self.theta)
 
-        X, Z, Q_b, dist, xi_b, xi_p, *extra = self.theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra) :]
+        for key in default_theta.keys():
+            if key not in theta.keys():
+                theta[key] = default_theta[key]
+
+        X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+            theta["X"],
+            theta["Z"],
+            theta["Q_b"],
+            theta["dist"],
+            theta["xi_b"],
+            theta["xi_p"],
+            theta["M_NS"],
+            theta["R_NS"],
+            theta["f_t"],
+        )
 
         itoff = 1  # time offset for models produced with generate_burst_train
         if (model is None) & show_model:
@@ -2307,8 +2556,18 @@ Initial parameters:
             )
             _comm = "# "
 
-        X, Z, Q_b, dist, xi_b, xi_p, *extra = self.theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra) :]
+        theta = self.theta
+        X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+            theta["X"],
+            theta["Z"],
+            theta["Q_b"],
+            theta["dist"],
+            theta["xi_b"],
+            theta["xi_p"],
+            theta["M_NS"],
+            theta["R_NS"],
+            theta["f_t"],
+        )
 
         opz = 1.0 / (np.sqrt(1.0 - self.gmrc2 * mass / radius))
         print(
@@ -2449,8 +2708,15 @@ Initial parameters:
 
         assert len(distrange) == 2
 
-        X_0, Z, Q_b, dist, xi_b, xi_p, *extra = self.theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra) :]
+        theta = self.theta
+        Z, Q_b, xi_b, xi_p, mass, radius = (
+            theta["Z"],
+            theta["Q_b"],
+            theta["xi_b"],
+            theta["xi_p"],
+            theta["M_NS"],
+            theta["R_NS"],
+        )
 
         # Loop over the distance values
 
@@ -2687,7 +2953,7 @@ Initial parameters:
         logger.info("testing the prior and likelihood functions..")
         print("lnlike:", self.lnlike(self, self.theta, None, self.y, self.yerr))
         if self.sampler == "emcee":
-            print("lnprior:", self.lnprior(self.theta))
+            print("lnprior:", self.lnprior(self, self.theta))
             print("lnprob:", self.lnprob(self.theta, None, self.y, self.yerr))
         print(
             "# ---------------------------------------------------------------------------#"
@@ -2773,11 +3039,15 @@ Initial parameters:
             # This is the original MCMC implementation for beansp, which uses vanilla emcee
             #   https://github.com/dfm/emcee
             # run the chains and save the output as a h5 file
-            # TODO to simplify the subsequent analysis I think this object should be added to the Beans object
+            # TODO: to simplify the subsequent analysis I think this object should be added to the Beans object
+            # TODO: Check the input for theta dictionary changes
+            # runemcee takes theta as a tuple, & is easiest to pass it as a tuple instead of converting it in the function
+            theta_tuple = dict_to_tuple(self.theta, self.tuple_order)
             result = runemcee(
+                self,
                 self.nwalkers,
                 self.nsteps,
-                self.theta,
+                theta_tuple,
                 self.lnprob,
                 self.lnprior,
                 None,
@@ -2829,8 +3099,8 @@ Initial parameters:
         :param samples: numpy array with samples, to calculate the
           autocorrelation from
         :param reader: object to get the chains from (if not supplied via
-          the samples parameter), via the get_chain method. TODO just pass
-          the samples to make this more general
+          the samples parameter), via the get_chain method.
+          TODO: just pass the samples to make this more general
         :param title: title for the figure; set to None for some generic info, or False to skip
         :param savefile: name of file to save as (skip if None)
         :param figsize: size for the figure, (tuple, in inches)
@@ -2937,7 +3207,7 @@ Initial parameters:
 
             # Plot the comparisons
             # plt.loglog(N, gw2010, "o-", label="G\&W 2010")
-            plt.loglog(N, new, "o-", label=f"{list(PARAM_LATEX.values())[j]}")
+            plt.loglog(N, new, "o-", label=f"{list(self.tuple_order)[j]}")
             plt.loglog(N, gw2010, "o-", label=None, color="grey")
             ylim = plt.gca().get_ylim()
 
@@ -3299,7 +3569,7 @@ Initial parameters:
 
         # get prior information, if available
         try:
-            priors = self.lnprior(None, latex=True)
+            priors = self.lnprior(self, None, latex=True)
         except:
             logger.warning("can't get prior string from {}".format(self.lnprior))
             priors = [""] * len(self.cc_parameters)
@@ -3365,7 +3635,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
 
         # have to duplicate the calculation of redshift and gravity here, as
         # those quantities are not saved to the samples
-        # TODO I think this really should be 7 below, as the (optional) 7 & 8th parameters are mass and radius; but they
+        # TODO: I think this really should be 7 below, as the (optional) 7 & 8th parameters are mass and radius; but they
         #   are always both present, so probably no issue
         if self.ndim >= 8:
             M = np.array(self.samples[:, 6]) * const.M_sun.to("g")  # cgs
@@ -3858,20 +4128,48 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 # now we just keep the plot labels as cc_parameters, and refer back to
                 # PARAM_LATEX
 
-                self.cc_parameters = list(PARAM_LATEX.keys())[: self.ndim]
+                # self.cc_parameters = list(PARAM_LATEX.keys())[: self.ndim]
+                self.cc_parameters = list(self.tuple_order)
 
                 # we also need to add any additional parameters
                 # this estimate of cos i comes from inverting eq. 5 of Fujimoto et al. (1988)
+                # Requires xi_b and xi_p
 
-                cosi = 0.5 / (2 * (self.samples[:, 5] / self.samples[:, 4]) - 1)
+                if ("xi_b" in self.tuple_order) & ("xi_p" in self.tuple_order):
+                    xi_b_index = self.tuple_order.index("xi_b")
+                    xi_p_index = self.tuple_order.index("xi_p")
+                    cosi = 0.5 / (
+                        2 * (self.samples[:, xi_p_index] / self.samples[:, xi_b_index])
+                        - 1
+                    )
+                elif ("xi_b" not in self.tuple_order) & ("xi_p" in self.tuple_order):
+                    xi_b = self.default_theta["xi_b"]
+                    xi_p_index = self.tuple_order.index("xi_p")
+                    cosi = 0.5 / (2 * (self.samples[:, xi_p_index] / xi_b) - 1)
+                elif ("xi_b" in self.tuple_order) & ("xi_p" not in self.tuple_order):
+                    xi_b_index = self.tuple_order.index("xi_b")
+                    xi_p = self.default_theta["xi_p"]
+                    cosi = 0.5 / (2 * (xi_p / self.samples[:, xi_b_index]) - 1)
+                else:
+                    xi_b = self.default_theta["xi_b"]
+                    xi_p = self.default_theta["xi_p"]
+                    cosi = 0.5 / (2 * (xi_p / xi_b) - 1)
+
+                # cosi = 0.5 / (2 * (self.samples[:, ] / self.samples[:, 4]) - 1)
                 _samples = np.column_stack((self.samples, cosi))
                 self.cc_parameters += ["cosi"]
 
-                if self.ndim >= 7:
-                    mass = self.samples[:, 6]
-                    # masspred = get_param_uncert(mass)
-                if self.ndim >= 8:
-                    radius = self.samples[:, 7]
+                if "M_NS" in self.tuple_order:
+                    mass = self.samples[:, self.tuple_order.index("M_NS")]
+                else:
+                    mass = self.default_theta["M_NS"]
+                # if self.ndim >= 7:
+                #     mass = self.samples[:, 6]
+                # masspred = get_param_uncert(mass)
+                if "R_NS" in self.tuple_order:
+                    radius = self.samples[:, self.tuple_order.index("R_NS")]
+                    # if self.ndim >= 8:
+                    #     radius = self.samples[:, 7]
                     # radiuspred = get_param_uncert(radius)
 
                     # calculate redshift and gravity from mass and radius:
@@ -3914,7 +4212,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 self.cc_nchain = 1  # initially
 
                 # common truths/title settings for all corner plots
-                # TODO need to trigger an update when new truths added (not
+                # TODO: need to trigger an update when new truths added (not
                 # just a different burnin)
 
         if truths != self.truths:
@@ -3944,7 +4242,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
         # ---------------------------------------------------------------------#
         if "last" in options:
             # show likelihood contributions for last step
-            # TODO could also use the reader.get_last_sample method, at
+            # TODO: could also use the reader.get_last_sample method, at
             # least for p_tot, but this won't give you the likelihood
             # contributions. It does include as the 4th element the prior
             # and model realisations (blobs) though
@@ -4011,7 +4309,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                         logger.warning("missing likelihood compoonents in breakdown")
                         return
 
-                pprior = self.lnprior(self.last[_i, :])
+                pprior = self.lnprior(self, self.last[_i, :])
                 probs.loc[_i] = [ptot, pprior, p_time, p_fluen, p_alpha, p_pflux]
 
             self.probs = probs
@@ -4047,17 +4345,18 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 # plot the chains:
 
                 logger.info("plotting the chains...")
-                labels = [
-                    "$X$",
-                    "$Z$",
-                    "$Q_b$",
-                    "$d$",
-                    "$\\xi_b$",
-                    "$\\xi_p$",
-                    "$M$",
-                    "$R$",
-                    "$f_t$",
-                ]
+                # labels = [
+                #     "$X$",
+                #     "$Z$",
+                #     "$Q_b$",
+                #     "$d$",
+                #     "$\\xi_b$",
+                #     "$\\xi_p$",
+                #     "$M$",
+                #     "$R$",
+                #     "$f_t$",
+                # ]
+                labels = self.tuple_order
                 # plt.clf()
                 fig, axes = plt.subplots(self.ndim, 1, sharex=True, figsize=figsize)
 
@@ -4212,7 +4511,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
         # ---------------------------------------------------------------------#
         if "converge" in options:
             # do the summary plot, comparing the two halves of the burnin
-            # TODO convert the statements below to the new syntax for ChainConsumer
+            # TODO: convert the statements below to the new syntax for ChainConsumer
 
             _cc = ChainConsumer()
             _n = int(np.shape(self.samples)[0] / 2)
@@ -4288,7 +4587,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 # This approach is not perfect, as some solutions with different
                 # numbers of bursts have the same imatch, so are effectively
                 # equivalent;
-                # TODO should combine the matching section in the plot segment
+                # TODO: should combine the matching section in the plot segment
                 # with this analysis, along with checks to combine solutions
                 # with different burst numbers but the same imatch
 
@@ -4313,26 +4612,55 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 # predcted fluences and alphas, for comparison with the observations
                 # this calculation replicates what's in runmodel
 
-                # TODO avoid repeating conversion to observed quantities by storing them in the model
+                # TODO: avoid repeating conversion to observed quantities by storing them in the model
                 # this fails with inhomogeneous arrays; need to do something
                 # a bit more complicated
                 # fpred = (np.array(e_b).T*self.fluen_fac/np.array(xib)/np.array(distance)**2).T
-                _fpred = [
-                    list(
-                        np.array(_e_b)
-                        * self.fluen_fac
-                        / self.samples[_i, 4]
-                        / self.samples[_i, 3] ** 2
+                _fpred = []
+
+                for _i, _e_b in enumerate(e_b):
+                    if "dist" in self.tuple_order:
+                        dist = self.samples[_i, self.tuple_order.index("dist")]
+                    else:
+                        dist = self.default_theta["dist"]
+
+                    if "xi_b" in self.tuple_order:
+                        xi_b = self.samples[_i, self.tuple_order.index("xi_b")]
+                    else:
+                        xi_b = self.default_theta["xi_b"]
+
+                    _fpred.append(
+                        list(np.array(_e_b) * self.fluen_fac / xi_b / dist**2)
                     )
-                    for _i, _e_b in enumerate(e_b)
-                ]
+                # _fpred = [
+                #     list(
+                #         np.array(_e_b)
+                #         * self.fluen_fac
+                #         / xi_b
+                #         / dist ** 2
+                #     )
+                #     for _i, _e_b in enumerate(e_b)
+                # ]
                 _fpred_stats = get_param_uncert_part(_fpred, partition=part)
 
                 # the factor of xi_b/xi_p was omitted prior to v2.68.0
-                _alpha_obs = [
-                    list(np.array(_alpha) * self.samples[_i, 4] / self.samples[_i, 5])
-                    for _i, _alpha in enumerate(alpha)
-                ]
+
+                _alpha_obs = []
+                for _i, _alpha in enumerate(alpha):
+                    if "xi_b" in self.tuple_order:
+                        xi_b = self.samples[_i, self.tuple_order.index("xi_b")]
+                    else:
+                        xi_b = self.default_theta["xi_b"]
+                    if "xi_p" in self.tuple_order:
+                        xi_p = self.samples[_i, self.tuple_order.index("xi_p")]
+                    else:
+                        xi_p = self.default_theta["xi_p"]
+
+                    _alpha_obs.append(list(np.array(_alpha) * xi_b / xi_p))
+                # _alpha_obs = [
+                #     list(np.array(_alpha) * xi_b / xi_p)
+                #     for _i, _alpha in enumerate(alpha)
+                # ]
                 _alpha_stats = get_param_uncert_part(_alpha_obs, partition=part)
 
                 # store these parameters and flag it so we don't need to
@@ -4492,7 +4820,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
             # plt.axis([0.,2.1,0.,2.1])
             plt.axis([0.0, max(np.append(self.samples[:, 5], 2.1)), 0.0, 2.0])
 
-            # TODO check these commands for consistency with the other plots
+            # TODO: check these commands for consistency with the other plots
             # plt.xticks(fontsize=12)
             # plt.yticks(fontsize=12)
 
@@ -5047,7 +5375,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
         self.cc = ChainConsumer()
         # augment with some additional parameters, e.g. as used in the
         # 1826 work
-        # TODO probably should check if these have already been added
+        # TODO: probably should check if these have already been added
         self.cc_parameters += ["dxi_b", "xi_p/xi_b"]
         _samples = np.column_stack(
             (
@@ -5096,7 +5424,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
                 )
                 # shape is (nwalkers, nsteps, ndim)
                 assert np.shape(chain)[2] == 12  # won't work for the other files
-                # TODO need to make this burnin consistent with the main code, i.e. allowing negative values
+                # TODO: need to make this burnin consistent with the main code, i.e. allowing negative values
                 if burnin is not None:
                     chain_flat = chain[:, burnin:, :].reshape((-1, 12))
                 else:
