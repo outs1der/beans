@@ -8,12 +8,7 @@
 """Main module. This has functions that do the sampling, save the chains, and analyse the results."""
 
 ## Python packages required:
-import matplotlib.pyplot as plt
-import numpy as np
-from matplotlib.colors import LogNorm
 
-# don't show the annoying np.float64(...
-np.set_printoptions(legacy="1.25")
 import ast
 import gzip
 import logging
@@ -23,19 +18,24 @@ import string
 import sys
 import time
 from configparser import ConfigParser
-
-# import pkg_resources  # part of setuptools
 from importlib.metadata import version
 from math import erf
 from multiprocessing import cpu_count
 
+# import pkg_resources  # part of setuptools
 import astropy.constants as const
 import astropy.units as u
 import emcee
+import matplotlib.pyplot as plt
+import numpy as np
+
+# don't show the annoying np.float64(...
+np.set_printoptions(legacy="1.25")
 import pandas as pd
 from astropy.table import MaskedColumn, Table
 from astropy.time import Time
 from chainconsumer import *
+from matplotlib.colors import LogNorm
 from matplotlib.ticker import MaxNLocator
 from scipy.interpolate import BSpline, splint, splrep
 
