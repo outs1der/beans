@@ -1604,7 +1604,7 @@ class Beans:
 
         self.train = self.obsname is not None
 
-        self.bstart_err = BSTART_ERR.to("dist").value
+        self.bstart_err = BSTART_ERR.to("d").value
         self.M_NS = DEFAULT_THETA["M_NS"]
         self.R_NS = DEFAULT_THETA["R_NS"]
 
