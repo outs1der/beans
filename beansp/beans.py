@@ -8,11 +8,9 @@
 """Main module. This has functions that do the sampling, save the chains, and analyse the results."""
 
 ## Python packages required:
-import string
-
 import matplotlib.pyplot as plt
-from matplotlib.colors import LogNorm
 import numpy as np
+from matplotlib.colors import LogNorm
 
 # don't show the annoying np.float64(...
 np.set_printoptions(legacy="1.25")
@@ -21,6 +19,7 @@ import gzip
 import logging
 import os
 import pickle
+import string
 import sys
 import time
 from configparser import ConfigParser
@@ -195,18 +194,19 @@ STAR_SIZE = 7
 
 # -------------------------------------------------------------------------#
 ## load local  modules
-from .settle import settle
-from .burstrain import punkt_train, generate_burst_train
-from .run_model import runmodel, burst_time_match
+from .analyse import get_param_uncert, get_param_uncert_part
+from .burstrain import generate_burst_train, punkt_train
 from .get_data import get_obs
 from .mrprior import mr_prior
 from .run_emcee import runemcee
-from .analyse import get_param_uncert_part, get_param_uncert
+from .run_model import burst_time_match, runmodel
+from .settle import settle
 
 HAS_BILBY = False
 try:
     # required for using dynesty sampler
     import bilby
+
     from .run_bilby import runbilby
 
     HAS_BILBY = True
