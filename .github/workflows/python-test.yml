@@ -5,9 +5,9 @@ name: Python build settle and test
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "main" ]
   pull_request:
-    branches: [ "master" ]
+    branches: [ "main" ]
   # to be able to run workflow manually, workflow_dispatch event must be defined
   workflow_dispatch:
     inputs:
