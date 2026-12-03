@@ -163,8 +163,8 @@ UNIT_LATEX = {
     "dist": r"kpc",
     "xi_b": r"",
     "xi_p": r"",
-    "M": r"$M_\odot$",
-    "R": r"km",
+    "M_NS": r"$M_\odot$",
+    "R_NS": r"km",
     "f_t": r"",
     "cosi": r"",
     "g": r"$10^{14}\ {\rm cm\,s^{-2}}$",
@@ -4450,7 +4450,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)""".format(
             # cc.add_chain(mrgr, parameters=["M", "R", "g", "1+z"])
 
             fig = self.cc.plotter.plot(
-                columns=[PARAM_LATEX[x] for x in ["M", "R", "g", "1+z"]],
+                columns=[PARAM_LATEX[x] for x in ["M_NS", "R_NS", "g", "1+z"]],
                 figsize=(max(figsize), max(figsize)),
             )
             # truth=truths, legend=title, display=False)
