@@ -141,8 +141,8 @@ PARAM_LATEX = {
     "dist": r"\ensuremath{d}",
     "xi_b": r"\ensuremath{\xi_b}",
     "xi_p": r"\ensuremath{\xi_p}",
-    "M": r"\ensuremath{M_{\rm NS}}",
-    "R": r"\ensuremath{R_{\rm NS}}",
+    "M_NS": r"\ensuremath{M_{\rm NS}}",
+    "R_NS": r"\ensuremath{R_{\rm NS}}",
     "f_t": r"\ensuremath{f_t}",
     # extras
     "cosi": r"\ensuremath{\cos i}",
