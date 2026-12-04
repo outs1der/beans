@@ -169,6 +169,8 @@ def runmodel(theta_in, bean, match=True, debug=False):
     theta_dict = {}
 
     if type(theta_in) is not dict:
+        print(bean.tuple_order)
+        print(theta_in)
         i = 0
         for param in bean.tuple_order:
             theta_dict[param] = theta_in[i]
