@@ -165,9 +165,16 @@ def runmodel(theta_in, bean, match=True, debug=False):
 
     if debug:
         print("Calling runmodel")
-    theta_dict = bean.default_theta
+    theta_default = dict(bean.default_theta)
+    theta_dict = {}
 
-    for key in theta_dict.keys():
+    if type(theta_in) is not dict:
+        i = 0
+        for param in bean.tuple_order:
+            theta_dict[param] = theta_in[i]
+            i += 1
+
+    for key in theta_default.keys():
         if key in theta_in:
             theta_dict[key] = theta_in[key]
 
