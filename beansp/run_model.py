@@ -174,9 +174,9 @@ def runmodel(theta_in, bean, match=True, debug=False):
             theta_dict[param] = theta_in[i]
             i += 1
 
-    for key in theta_default.keys():
-        if key in theta_in:
-            theta_dict[key] = theta_in[key]
+    for key in theta_default:
+        if key not in theta_dict:
+            theta_dict[key] = theta_default[key]
 
     X, Z, Q_b, dist, xi_b, xi_p, mass, radius = (
         theta_dict["X"],
