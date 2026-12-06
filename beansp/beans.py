@@ -1268,11 +1268,11 @@ class Beans:
         # Required for the distance_limit method
         import concord as cd
 
-        HAS_CONCORD = True
-    except:
-        pass
+HAS_CONCORD = True
+except:
+    pass
 
-    def __init__(
+def __init__(
         self,
         config_file=None,
         run_id="test",
@@ -3040,8 +3040,6 @@ Initial parameters:
             #   https://github.com/dfm/emcee
             # run the chains and save the output as a h5 file
             # TODO: to simplify the subsequent analysis I think this object should be added to the Beans object
-            # TODO: Check the input for theta dictionary changes
-            # runemcee takes theta as a tuple, & is easiest to pass it as a tuple instead of converting it in the function
             theta_tuple = dict_to_tuple(self.theta, self.tuple_order)
             result = runemcee(
                 self,
