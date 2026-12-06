@@ -1267,12 +1267,11 @@ class Beans:
     try:
         # Required for the distance_limit method
         import concord as cd
-
-HAS_CONCORD = True
-except:
+        HAS_CONCORD = True
+    except:
     pass
 
-def __init__(
+    def __init__(
         self,
         config_file=None,
         run_id="test",
