@@ -106,8 +106,8 @@ DEFAULT_THETA = {
     "dist": 3.2,
     "xi_b": 1.0,
     "xi_p": 1.6,
-    "M_NS": 1.5,
-    "R_NS": 11.8,
+    "M_NS": 1.4,
+    "R_NS": 11.2,
     "f_t": 1.0,
 }
 DEFAULT_TUPLE_ORDER = ("X", "Z", "Q_b", "dist", "xi_b", "xi_p", "M_NS", "R_NS", "f_t")
