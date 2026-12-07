@@ -2,8 +2,6 @@ import pathlib
 
 import numpy as np
 # import tables
-import matplotlib.pyplot as plt
-from scipy.interpolate import interp1d
 from scipy import stats
 
 # read in file
@@ -14,6 +12,7 @@ sigma = data[:, 1]
 
 # create grid points for mass
 Marray = np.linspace(0.2, 3.0, 97)
+
 
 # only go to 97 because last 3 mass grid points have very lowly populated posteriors for R and cannot get a good fit of mu and sigma.
 

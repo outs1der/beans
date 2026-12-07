@@ -1,8 +1,10 @@
 """ This module defines the functions that generate the burst train """
 
-import numpy as np
 import random
+
 import matplotlib.pyplot as plt
+import numpy as np
+
 
 # Here we define the different functions that will simulate the bursts:
 # generate_burst_train & punkt_train for burst trains (each of these rely
@@ -10,8 +12,8 @@ import matplotlib.pyplot as plt
 
 # ------------------------------------------------------------------------- #
 
-def next_burst( bean, base, x_0, z, t1, dist, xi_p, cfac, mass, radius,
-    mdot_res = 5e-7, direction=1, debug=False ):
+def next_burst(bean, base, x_0, z, t1, dist, xi_p, cfac, mass, radius,
+               mdot_res=5e-7, direction=1, debug=False):
     """
     Routine to find the next burst in the series and return its properties
     Adapted from sim_burst.pro
@@ -35,10 +37,10 @@ def next_burst( bean, base, x_0, z, t1, dist, xi_p, cfac, mass, radius,
 
     tobs = bean.tobs
 
-    debug_plot=False # for now don't do the debug plots
+    debug_plot = False  # for now don't do the debug plots
 
     fn = "next_burst"
-    assert direction in (1,-1)
+    assert direction in (1, -1)
 
     minmdot = 0.0
     maxmdot = 1.0
@@ -62,50 +64,50 @@ def next_burst( bean, base, x_0, z, t1, dist, xi_p, cfac, mass, radius,
     mdot0 = bean.flux_to_mdot(x_0, dist, xi_p, mass, radius, bean.pflux[itobs[-1]])
     if debug:
         print("{}: z={}, X_0={}, mdot_0={}, itobs={}".format(
-            fn, z, x_0, mdot0, itobs[-1] ))
+            fn, z, x_0, mdot0, itobs[-1]))
 
     # Calculate the burst properties for the trial mdot value
     trial = bean.model(base, z, x_0, mdot0, mass, radius,
-        corr=bean.corr, interpolator=bean.gi)
+                       corr=bean.corr, interpolator=bean.gi)
 
     if debug:
-        print ('{}: initial guess mdot0={} @ t1={}, tdel={}, direction={}'.format(fn,mdot0,t1,trial.tdel,direction))
+        print('{}: initial guess mdot0={} @ t1={}, tdel={}, direction={}'.format(fn, mdot0, t1, trial.tdel, direction))
 
     # Now update the mdot with the value averaged over the trial interval
     # not sure why trial.tdel has suddenly become a vector
     if direction == 1:
         mdot = bean.flux_to_mdot(x_0, dist, xi_p, mass, radius,
-            bean.mean_flux(t1, t1 + trial.tdel[0] / 24.0, bean) )
+                                 bean.mean_flux(t1, t1 + trial.tdel[0] / 24.0, bean))
     else:
         mdot = bean.flux_to_mdot(x_0, dist, xi_p, mass, radius,
-            bean.mean_flux(t1 - trial.tdel[0] / 24.0, t1, bean) )
+                                 bean.mean_flux(t1 - trial.tdel[0] / 24.0, t1, bean))
 
     # Now retain the entire history of this iteration, so we can check for loops
     mdot_hist = [mdot0]
-    tdel_hist = [trial.tdel[0]/24.]
+    tdel_hist = [trial.tdel[0] / 24.]
 
     nreturn = 0
     nreturn_total = 0
     while (abs(mdot - mdot_hist[-1]) > mdot_res) \
-        and (((t1 + trial.tdel / 24.0 < 2.*max(tobs)) & (direction == 1)) \
-            or ((t1 - trial.tdel / 24.0 > min(tobs)-(max(tobs)-min(tobs))) & (direction == -1))) \
+        and (((t1 + trial.tdel / 24.0 < 2. * max(tobs)) & (direction == 1)) \
+             or ((t1 - trial.tdel / 24.0 > min(tobs) - (max(tobs) - min(tobs))) & (direction == -1))) \
         and (mdot > minmdot and mdot < maxmdot):
 
         trial = bean.model(base, z, x_0, mdot, mass, radius,
-            corr=bean.corr, interpolator=bean.gi)
+                           corr=bean.corr, interpolator=bean.gi)
         nreturn = nreturn + 1
         nreturn_total = nreturn_total + 1
 
         mdot_hist.append(mdot)
-        tdel_hist.append(trial.tdel[0]/24.)
+        tdel_hist.append(trial.tdel[0] / 24.)
 
         if direction == 1:
             mdot = bean.flux_to_mdot(x_0, dist, xi_p, mass, radius,
-                bean.mean_flux(t1, t1 + (trial.tdel[0] / 24.0), bean) )
+                                     bean.mean_flux(t1, t1 + (trial.tdel[0] / 24.0), bean))
 
         else:
             mdot = bean.flux_to_mdot(x_0, dist, xi_p, mass, radius,
-                bean.mean_flux(t1 - (trial.tdel[0] / 24.0), t1, bean) )
+                                     bean.mean_flux(t1 - (trial.tdel[0] / 24.0), t1, bean))
 
         # Break out of the loop here, if necessary
         if nreturn > 10:
@@ -117,12 +119,11 @@ def next_burst( bean, base, x_0, z, t1, dist, xi_p, cfac, mass, radius,
 
         if nreturn_total > 30:
             e = random.random()
-            mdot = mdot_hist[-1] * (1.0 - e)+ mdot * e
-
+            mdot = mdot_hist[-1] * (1.0 - e) + mdot * e
 
     # save the final versions to the history arrays
     mdot_hist.append(mdot)
-    tdel_hist.append(trial.tdel[0]/24.)
+    tdel_hist.append(trial.tdel[0] / 24.)
     if debug:
         print('{}: nreturn={}, nreturn_total={}, mdot_hist={}'.format(
             fn, nreturn, nreturn_total, mdot_hist))
@@ -131,22 +132,22 @@ def next_burst( bean, base, x_0, z, t1, dist, xi_p, cfac, mass, radius,
             # now produce a diagnostic plot with the debug flag
             # plt.plot(t1+np.array(tdel_hist), mdot_hist, '.', label='tdel history')
             for tdel in tdel_hist:
-                plt.axvline(t1+tdel, color='k', ls='--')
+                plt.axvline(t1 + tdel, color='k', ls='--')
             # also calculate a bunch of values to compare with
             t_arr = np.arange(t1, max(tobs), step=0.1)
             m_arr = [0]
             t_arr2 = [t1]
             for t in t_arr[1:]:
                 _mdot = bean.flux_to_mdot(x_0, dist, xi_p, mass, radius,
-                    bean.mean_flux(t1, t, bean) )
+                                          bean.mean_flux(t1, t, bean))
                 _tmp = bean.model(base, z, x_0, _mdot, mass, radius,
-                    corr=bean.corr, interpolator=bean.gi)
-                t_arr2.append(t1+_tmp.tdel[0]/24.)
+                                  corr=bean.corr, interpolator=bean.gi)
+                t_arr2.append(t1 + _tmp.tdel[0] / 24.)
                 m_arr.append(_mdot)
             plt.plot(t_arr, np.array(t_arr2), '-', label='tdel')
             plt.plot(t_arr, t_arr, '-', label='1:1')
-            plt.xlim((0,1.1*max(t1+np.array(tdel_hist))))
-            plt.ylim((0,1.1*max(t1+np.array(tdel_hist))))
+            plt.xlim((0, 1.1 * max(t1 + np.array(tdel_hist))))
+            plt.ylim((0, 1.1 * max(t1 + np.array(tdel_hist))))
             # plt.plot(np.array(t_arr2), np.array(m_arr), '.')
             plt.legend()
             plt.show()
@@ -156,10 +157,10 @@ def next_burst( bean, base, x_0, z, t1, dist, xi_p, cfac, mass, radius,
         return None
 
         # create array
-    #print(f'{fn}: mdot={mdot}, tdel={trial.tdel}')
+    # print(f'{fn}: mdot={mdot}, tdel={trial.tdel}')
     result = np.recarray(
         (1,), dtype=[("t2", np.float64), ("e_b", np.float64),
-        ("alpha", np.float64), ("mdot", np.float64)])
+                     ("alpha", np.float64), ("mdot", np.float64)])
 
     # assign elements
     result.t2 = t1 + direction * trial.tdel / 24.0
@@ -223,10 +224,10 @@ def punkt_train(bean, base, x_0, z, dist, xi_p, mass, radius,
     """
 
     fn = 'punkt_train'
-    cfac = 1.0 # no longer used
+    cfac = 1.0  # no longer used
 
     if debug:
-        print (fn, base, x_0, z, dist, xi_p, mass, radius)
+        print(fn, base, x_0, z, dist, xi_p, mass, radius)
 
     # array of observed bursts is bean.bstart
 
@@ -397,10 +398,11 @@ def punkt_train(bean, base, x_0, z, dist, xi_p, mass, radius,
 
     return result
 
+
 # -------------------------------------------------------------------------#
 
-def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
-    full_model=False, debug=False):
+def generate_burst_train(bean, base, x_0, z, dist, xi_p, mass, radius,
+                         full_model=False, debug=False):
     """
     This routine generates a simulated burst train based on the model
     input parameters, and the mdot history inferred from the persistent
@@ -446,7 +448,7 @@ def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
 
     cfac = 1.0  # default to take the output of settle directly
     # cfac = 0.65 # temporary to try to match the objective of Goodwin et
-                  #   al. (2019)
+    #   al. (2019)
 
     # Now to go ahead and try to simulate the bursts train with the resulting
     # best set of parameters
@@ -468,16 +470,16 @@ def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
     flag = 1  # Initially OK
 
     stime, iref = [sbt], 0  # initialise list to store simulated times
-    salpha, se_b, smdot = [], [], [] # ditto for other lists
+    salpha, se_b, smdot = [], [], []  # ditto for other lists
     earliest = sbt  # (running) time of the earliest burst in the train
-    latest = sbt    # (running) time of the latest burst in the train
+    latest = sbt  # (running) time of the latest burst in the train
 
     for i in range(0, bean.numburstssim):
 
-        assert earliest == stime[0] # I think these variables are redundant
+        assert earliest == stime[0]  # I think these variables are redundant
         assert latest == stime[-1]
         if debug:
-            print ("{}: simulating burst {} of {}".format(fn, i, bean.numburstssim))
+            print("{}: simulating burst {} of {}".format(fn, i, bean.numburstssim))
 
         # Here we adopted recurrence time corrections for SAX
         # J1808.4--3658 ,since the accretion rate is not constant over the
@@ -508,8 +510,8 @@ def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
 
         if backward:
             # Find the time for the *previous* burst in the train
-            result_b = next_burst( bean, base, x_0, z, earliest,
-                dist, xi_p, cfac, mass, radius, direction=-1, debug=debug)
+            result_b = next_burst(bean, base, x_0, z, earliest,
+                                  dist, xi_p, cfac, mass, radius, direction=-1, debug=debug)
 
             if result_b is not None:
                 # we have a result from the next_burst call going backward, so add its properties to the arrays
@@ -527,8 +529,8 @@ def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
 
         if forward:
             # Also find the time for the *next* burst in the train
-            result_f = next_burst( bean, base, x_0, z, latest,
-                dist, xi_p, cfac, mass, radius, direction=1, debug=debug)
+            result_f = next_burst(bean, base, x_0, z, latest,
+                                  dist, xi_p, cfac, mass, radius, direction=1, debug=debug)
 
             if result_f is not None:
                 # we have a result from the next_burst call going forward, so add its properties to the arrays
@@ -551,7 +553,6 @@ def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
             break
 
     if (mdot_max == -1) & (len(stime) > 1):
-
         # only run this if len(stime) > 1, because it is initialised as a
         # list with a single value (sbt)
         mdot_max = max(smdot)
@@ -569,9 +570,9 @@ def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
         result["mdot_max"] = [mdot_max]
 
         result["mass"] = [mass]
-        result["radius"] =  [radius]
+        result["radius"] = [radius]
 
-        result["forward"] = forward     # to keep track of the outcome of each direction
+        result["forward"] = forward  # to keep track of the outcome of each direction
         result["backward"] = backward
 
     # now the actual predictions
@@ -583,15 +584,15 @@ def generate_burst_train( bean, base, x_0, z, dist, xi_p, mass, radius,
         result["iref"] = iref
         result["alpha"] = np.array(salpha)
         result["e_b"] = np.array(se_b)
-        #print(f"In burstrain fluence is {se_b}")
+        # print(f"In burstrain fluence is {se_b}")
 
     if debug:
-        print ("{}: train complete, result={}".format(fn, result))
+        print("{}: train complete, result={}".format(fn, result))
 
     return result
 
 
-def burstensemble(bean, base, x_0, z, dist, xi_p, mass, radius, full_model=False ):
+def burstensemble(bean, base, x_0, z, dist, xi_p, mass, radius, full_model=False):
     """
     This routine generates as many burst predictions as there are burst
     measurements.
@@ -624,13 +625,12 @@ def burstensemble(bean, base, x_0, z, dist, xi_p, mass, radius, full_model=False
 
     if bean.model_name == 'grid_interp':
         if np.any((mdot > bean.grid_mdot_max) |
-            (mdot < bean.grid_mdot_min)):
+                  (mdot < bean.grid_mdot_min)):
             return None
 
     for i in range(0, bean.numburstsobs):
-
         tmp = bean.model(base, z, x_0, mdot[i], mass, radius,
-            corr=bean.corr, interpolator=bean.gi)
+                         corr=bean.corr, interpolator=bean.gi)
 
         # accumulate the predictions into the arrays here
 

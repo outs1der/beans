@@ -1,9 +1,10 @@
 """ Reads data in from ascii files and puts in right format for emcee """
 
-from astropy.io import ascii
-import numpy as np
 from os.path import exists
-import sys
+
+import numpy as np
+from astropy.io import ascii
+
 
 def get_obs(bean, logger, alpha, fluen, pflux):
     """
@@ -73,12 +74,12 @@ def get_obs(bean, logger, alpha, fluen, pflux):
 
         burstdata = ascii.read(bean.burstname, format='tab', header_start=None, data_start=0)
         _n_cols = len(burstdata.columns)
-        assert (_n_cols >=5) or ((bean.obsname is None) & (_n_cols >=9))
+        assert (_n_cols >= 5) or ((bean.obsname is None) & (_n_cols >= 9))
 
         # Get the burst time, fluence, peak flux and alpha arrays:
 
         bean.bstart = np.array(burstdata['col1'])
-        bean.tdel = (bean.bstart[1:]-bean.bstart[:-1])*24.
+        bean.tdel = (bean.bstart[1:] - bean.bstart[:-1]) * 24.
         bean.numburstsobs = len(bean.bstart)
         bean.cmpr_fluen = fluen
         bean.fluen = np.array(burstdata['col2'])
@@ -121,16 +122,16 @@ def get_obs(bean, logger, alpha, fluen, pflux):
             logger.error("observation file {} not found".format(bean.obsname))
             return False
 
-        obsdata = ascii.read(bean.obsname)# format='tab', header_start=None, data_start=0)
+        obsdata = ascii.read(bean.obsname)  # format='tab', header_start=None, data_start=0)
         ta_1 = obsdata['col1']
         ta_2 = obsdata['col2']
 
         ssa_1 = ta_1
         ssa_2 = ta_2
 
-        tobs = 0.5*(ta_1 + ta_2) # get the average of the start and stop times
+        tobs = 0.5 * (ta_1 + ta_2)  # get the average of the start and stop times
         tobs = np.array(tobs)
-        tobs_err = 0.5*(ta_2-ta_1) #calculate an error
+        tobs_err = 0.5 * (ta_2 - ta_1)  # calculate an error
         tobs_err = np.array(tobs_err)
         pflux = np.array(obsdata['col3'])
         pfluxe = np.array(obsdata['col4'])
@@ -160,7 +161,7 @@ def get_obs(bean, logger, alpha, fluen, pflux):
 
             if not hasattr(bean, 'tref'):
                 bean.tref = np.min([np.floor(bean.bstart[0]),
-                    np.floor(np.min(ta_1))])
+                                    np.floor(np.min(ta_1))])
 
             # We're using the start time in the MCMC so have to assign an error
             # This parameter is not returned to the init func, except
@@ -170,8 +171,8 @@ def get_obs(bean, logger, alpha, fluen, pflux):
             # bstart = bstart - bstart0
             bean.bstart = bean.bstart - bean.tref
 
-	    # Set the y and yerr arrays (previously obs, obs_err), which
-	    # are what the MCMC code uses for comparison
+            # Set the y and yerr arrays (previously obs, obs_err), which
+            # are what the MCMC code uses for comparison
             # always exclude the first alpha because we do not know
             # the recurrence time of the first burst to calculate this
 
@@ -181,8 +182,8 @@ def get_obs(bean, logger, alpha, fluen, pflux):
                 bean.y = np.concatenate((bean.y, bean.fluen[bean.ifluen]), axis=0)
                 bean.yerr = np.concatenate((bean.yerr, bean.fluene[bean.ifluen]), axis=0)
             if bean.cmpr_alpha:
-                bean.y = np.concatenate((bean.y, bean.alpha[1:][bean.ifluen[1:]-1]), axis=0)
-                bean.yerr = np.concatenate((bean.yerr, bean.alphae[1:][bean.ifluen[1:]-1]), axis=0)
+                bean.y = np.concatenate((bean.y, bean.alpha[1:][bean.ifluen[1:] - 1]), axis=0)
+                bean.yerr = np.concatenate((bean.yerr, bean.alphae[1:][bean.ifluen[1:] - 1]), axis=0)
 
             # originally we deleted the reference time, but because it will not contribute to the likelihood
             # (it's copied to the model array) we can leave it in
@@ -196,8 +197,8 @@ def get_obs(bean, logger, alpha, fluen, pflux):
 Burst data read from {}:
   {} bursts ({} fluences, {} peak fluxes & {} alphas) between
   MJD {}-{}""".format(bean.burstname,
-len(bean.bstart), sum(bean.fluen > 0.), sum(bean.bpflux > 0), sum(bean.alpha > 0),
-min(bean.bstart)+bean.tref, max(bean.bstart)+bean.tref))
+                      len(bean.bstart), sum(bean.fluen > 0.), sum(bean.bpflux > 0), sum(bean.alpha > 0),
+                      min(bean.bstart) + bean.tref, max(bean.bstart) + bean.tref))
 
         else:
             # if there's no burst data, define the tref in a different way
@@ -213,12 +214,13 @@ min(bean.bstart)+bean.tref, max(bean.bstart)+bean.tref))
 Observation data read from {}:
   {} persistent flux measurements covering
   MJD {}-{}, {:.2f}% duty cycle\n""".format(bean.obsname, len(tobs),
-           min(ta_1), max(ta_2), np.sum((ta_2-ta_1))/(max(ta_2)-min(ta_1))*100))
+                                            min(ta_1), max(ta_2),
+                                            np.sum((ta_2 - ta_1)) / (max(ta_2) - min(ta_1)) * 100))
 
     else:
         # If there's no observation data that indicates an "ensemble" mode run
-	# Here we define some additional/alternate parameters for the
-	# "ensemble" mode run
+        # Here we define some additional/alternate parameters for the
+        # "ensemble" mode run
         # Note that no bolometric correction is applied to the persistent
         # fluxes, they're assumed bolometric
 
@@ -235,18 +237,18 @@ Observation data read from {}:
 
         bean.cmpr_pflux = False
 
-        print ("""
+        print("""
 Burst ensemble data read from {}:
   {} burst recurrence times ({} fluences & {} alphas) between
   MJD {}-{}\n""".format(bean.burstname,
-len(bean.tdel), sum(bean.fluen > 0.), sum(bean.alpha > 0),
-min(tobs), max(tobs)))
+                        len(bean.tdel), sum(bean.fluen > 0.), sum(bean.alpha > 0),
+                        min(tobs), max(tobs)))
 
         if not hasattr(bean, 'tref'):
             bean.tref = 0.
 
-	# Set the y and yerr arrays (previously obs and obs_err), which
-	# are what the MCMC code uses for comparison
+        # Set the y and yerr arrays (previously obs and obs_err), which
+        # are what the MCMC code uses for comparison
 
         if bean.cmpr_fluen:
             bean.y = np.concatenate((bean.tdel, bean.fluen), axis=0)
@@ -277,8 +279,8 @@ min(tobs), max(tobs)))
         gtidata = np.loadtxt(bean.gtiname)
 
         # Now extract and scale gti data:
-        bean.st = np.array(gtidata[:,0])-bean.tref
-        bean.et = np.array(gtidata[:,1])-bean.tref
+        bean.st = np.array(gtidata[:, 0]) - bean.tref
+        bean.et = np.array(gtidata[:, 1]) - bean.tref
         # st = st-bstart0
         # et = et-bstart0
 
@@ -290,6 +292,6 @@ min(tobs), max(tobs)))
 
         bean.st, bean.et = None, None
 
-    logger.info ("... done.")
+    logger.info("... done.")
 
-    return True # bstart0, bstart, fluen, fluene, obs, obs_err, pflux, pfluxe, tobs
+    return True  # bstart0, bstart, fluen, fluene, obs, obs_err, pflux, pfluxe, tobs

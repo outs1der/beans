@@ -1,5 +1,5 @@
-from pySettle import settler as se
 import numpy as np
+from pySettle import settler as se
 
 
 def settle(base, z, x_0, mdot, mass, radius, corr=None, **kwargs):
