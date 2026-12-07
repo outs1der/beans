@@ -20,7 +20,7 @@ Bayesian Estimation of Accreting Neutron Star parameters
 
 * Free software: MIT license
 * Documentation: https://beans-7.readthedocs.io/en/latest/
-* Repo: https://github.com/adellej/beans
+* Repo: https://github.com/outs1der/beans
 
 
 Features
@@ -31,7 +31,7 @@ This software uses a Markov Chain Monte Carlo approach to match observations of 
 The code is written in Python 3, except for settle which is a C++ code
 with a Python wrapper (now implemented as pySettle, available via pypi or
 at
-https://github.com/adellej/pysettle).
+https://github.com/outs1der/pysettle).
 
 beansp makes use of Dan Foreman-Mackey's Python implementation of MCMC, emcee, available at https://github.com/dfm/emcee.
 
@@ -46,7 +46,7 @@ preprint at `arXiv:1907.00996 <https://arxiv.org/pdf/1907.00996>`_).
 The algorithm was first described in Galloway & Cumming
 (`ApJ 652, 559 2006 <https://iopscience.iop.org/article/10.1086/507598>`_).
 
-`pySettle <https://github.com/adellej/pysettle>`_ was forked from the
+`pySettle <https://github.com/outs1der/pysettle>`_ was forked from the
 original code written by Andrew Cumming and available at
 https://github.com/andrewcumming/settle
 
@@ -65,11 +65,11 @@ You can then import the main ``Beans`` module as follows:
    
     from beansp import Beans 
 
-(Please refer to `this simple test script <https://github.com/adellej/beans/blob/master/tests/test_sft_beans.py>`_ as an example.)
+(Please refer to `this simple test script <https://github.com/outs1der/beans/blob/main/tests/test_sft_beans.py>`_ as an example.)
 
 Build and installation from this github repository
 --------------------------------------------------
 
-Please refer to `build instructions <https://github.com/adellej/beans/blob/master/BUILD.rst>`_.
+Please refer to `build instructions <https://github.com/outs1der/beans/blob/main/BUILD.rst>`_.
 
 
