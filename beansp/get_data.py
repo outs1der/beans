@@ -1,9 +1,9 @@
 """Reads data in from ascii files and puts in right format for emcee"""
 
-from astropy.io import ascii
-import numpy as np
 from os.path import exists
-import sys
+
+import numpy as np
+from astropy.io import ascii
 
 
 def get_obs(bean, logger, alpha, fluen, pflux):
@@ -69,11 +69,14 @@ def get_obs(bean, logger, alpha, fluen, pflux):
         # The "ensemble" mode tables, with additional columns, seem to require these additional
         # parameters to guarantee they are read in correctly
         if not exists(bean.burstname):
-            logger.error("burst data file {} not found".format(bean.burstname))
+            logger.error(f"burst data file {bean.burstname} not found")
             return False
 
         burstdata = ascii.read(
-            bean.burstname, format="tab", header_start=None, data_start=0
+            bean.burstname,
+            format="tab",
+            header_start=None,
+            data_start=0,
         )
         _n_cols = len(burstdata.columns)
         assert (_n_cols >= 5) or ((bean.obsname is None) & (_n_cols >= 9))
@@ -109,11 +112,10 @@ def get_obs(bean, logger, alpha, fluen, pflux):
             bean.cmpr_pflux = False
             bean.alpha = np.array(burstdata["col4"])
             bean.alphae = np.array(burstdata["col5"])
-        if np.any(~bean.ifluen):
-            if np.any(bean.alpha[~bean.ifluen] > 0.0):
-                logger.warning(
-                    "nonzero alphas despite missing fluences will be ignored in fit"
-                )
+        if np.any(~bean.ifluen) and np.any(bean.alpha[~bean.ifluen] > 0.0):
+            logger.warning(
+                "nonzero alphas despite missing fluences will be ignored in fit"
+            )
         bean.ifluen = np.where(bean.ifluen)[0]
 
     else:
@@ -126,7 +128,7 @@ def get_obs(bean, logger, alpha, fluen, pflux):
     # Get the observing times and peak flux arrays:
     if bean.obsname is not None:
         if not exists(bean.obsname):
-            logger.error("observation file {} not found".format(bean.obsname))
+            logger.error(f"observation file {bean.obsname} not found")
             return False
 
         obsdata = ascii.read(
@@ -207,18 +209,10 @@ def get_obs(bean, logger, alpha, fluen, pflux):
             assert bean.ly == len(bean.yerr)
 
             print(
-                """
-Burst data read from {}:
-  {} bursts ({} fluences, {} peak fluxes & {} alphas) between
-  MJD {}-{}""".format(
-                    bean.burstname,
-                    len(bean.bstart),
-                    sum(bean.fluen > 0.0),
-                    sum(bean.bpflux > 0),
-                    sum(bean.alpha > 0),
-                    min(bean.bstart) + bean.tref,
-                    max(bean.bstart) + bean.tref,
-                )
+                f"""
+Burst data read from {bean.burstname}:
+  {len(bean.bstart)} bursts ({sum(bean.fluen > 0.0)} fluences, {sum(bean.bpflux > 0)} peak fluxes & {sum(bean.alpha > 0)} alphas) between
+  MJD {min(bean.bstart) + bean.tref}-{max(bean.bstart) + bean.tref}"""
             )
 
         else:
@@ -232,16 +226,10 @@ Burst data read from {}:
             # bstart0 = min(tobs)
 
         print(
-            """
-Observation data read from {}:
-  {} persistent flux measurements covering
-  MJD {}-{}, {:.2f}% duty cycle\n""".format(
-                bean.obsname,
-                len(tobs),
-                min(ta_1),
-                max(ta_2),
-                np.sum((ta_2 - ta_1)) / (max(ta_2) - min(ta_1)) * 100,
-            )
+            f"""
+Observation data read from {bean.obsname}:
+  {len(tobs)} persistent flux measurements covering
+  MJD {min(ta_1)}-{max(ta_2)}, {np.sum(ta_2 - ta_1) / (max(ta_2) - min(ta_1)) * 100:.2f}% duty cycle\n"""
         )
 
     else:
@@ -265,17 +253,10 @@ Observation data read from {}:
         bean.cmpr_pflux = False
 
         print(
-            """
-Burst ensemble data read from {}:
-  {} burst recurrence times ({} fluences & {} alphas) between
-  MJD {}-{}\n""".format(
-                bean.burstname,
-                len(bean.tdel),
-                sum(bean.fluen > 0.0),
-                sum(bean.alpha > 0),
-                min(tobs),
-                max(tobs),
-            )
+            f"""
+Burst ensemble data read from {bean.burstname}:
+  {len(bean.tdel)} burst recurrence times ({sum(bean.fluen > 0.0)} fluences & {sum(bean.alpha > 0)} alphas) between
+  MJD {min(tobs)}-{max(tobs)}\n"""
         )
 
         if not hasattr(bean, "tref"):
@@ -306,7 +287,7 @@ Burst ensemble data read from {}:
         # Read in the gtis (required arrays are st (start time) and et (end time) of times telescope IS observing (indexes need to match)
         # gtis should be in MJD
         if not exists(bean.gtiname):
-            logger.error("GTI data file {} not found".format(bean.gtiname))
+            logger.error(f"GTI data file {bean.gtiname} not found")
             return False
 
         gtidata = np.loadtxt(bean.gtiname)
