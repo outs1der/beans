@@ -2201,9 +2201,9 @@ Initial parameters:
         if self.interp == "spline":
             ls = ""
         # Need to rename incase self.theta is passed to prior to keep input theta static
-        default_theta = bean.default_theta
+        default_theta = self.default_theta
         if type(self.theta) is not dict:
-            theta = tuple_to_dict(self.theta, bean.tuple_order)
+            theta = tuple_to_dict(self.theta, self.tuple_order)
         else:
             theta = dict(self.theta)
 
