@@ -267,6 +267,7 @@ def test_run_model():
         2.38079878,
         1.19305420e01,
     )
+    B17498.tuple_order = B17498.tuple_order[:8]
     test, valid, full_model = runmodel(theta_17498_ex, B17498)
     print(
         "\nRunning for IGR J17498-2921 with theta={}\n  result={}".format(
