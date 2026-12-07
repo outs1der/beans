@@ -9,31 +9,33 @@
 
 ## Python packages required:
 import matplotlib.pyplot as plt
-from matplotlib.colors import LogNorm
 import numpy as np
+from matplotlib.colors import LogNorm
 
 # don't show the annoying np.float64(...
 np.set_printoptions(legacy="1.25")
-import pandas as pd
-import emcee
-import astropy.units as u
-import astropy.constants as const
-from astropy.table import Table, MaskedColumn
-from astropy.time import Time
-from matplotlib.ticker import MaxNLocator
-from scipy.interpolate import splrep, BSpline, splint
-from chainconsumer import *
-from multiprocessing import cpu_count
-from math import erf
-import os, sys
-import logging
 import gzip
+import logging
+import os
+import pickle
+import sys
 import time
 from configparser import ConfigParser
-import pickle
 
 # import pkg_resources  # part of setuptools
 from importlib.metadata import version
+from math import erf
+from multiprocessing import cpu_count
+
+import astropy.constants as const
+import astropy.units as u
+import emcee
+import pandas as pd
+from astropy.table import MaskedColumn, Table
+from astropy.time import Time
+from chainconsumer import *
+from matplotlib.ticker import MaxNLocator
+from scipy.interpolate import BSpline, splint, splrep
 
 try:
     # this will fail if the package is not pip-installed
@@ -92,11 +94,10 @@ MIN_SAMPLES_PLOT = 1000  # don't show posteriors or predictions if you have fewe
 BSTART_ERR = 10 * u.min  # Default uncertainty for burst start times
 M_NS = 1.4  # canonical NS mass [M_sun]
 R_NS = 11.2  # canonical NS mass [km]
-FLUX_U, FLUX_U_LATEX = (
-    1e-9 * u.erg / u.cm**2 / u.s,
-    r"$10^{-9}\,{\rm erg\,cm^{-2}\,s^{-1}}$",
-)
-FLUEN_U, FLUEN_U_LATEX = 1e-6 * u.erg / u.cm**2, r"$10^{-6}\,{\rm erg\,cm^{-2}}$"
+FLUX_U = 1e-9 * u.erg / u.cm**2 / u.s
+FLUX_U_LATEX = r"$10^{-9}\,{\rm erg\,cm^{-2}\,s^{-1}}$"
+FLUEN_U = 1e-6 * u.erg / u.cm**2
+FLUEN_U_LATEX = r"$10^{-6}\,{\rm erg\,cm^{-2}}$"
 
 # Adopted value of the Eddington luminosity/peak luminosity of PRE bursts
 # (preliminary values from Galloway et al. 2026, in prep)
@@ -181,18 +182,19 @@ STAR_SIZE = 7
 
 # -------------------------------------------------------------------------#
 ## load local  modules
-from .settle import settle
-from .burstrain import punkt_train, generate_burst_train
-from .run_model import runmodel, burst_time_match
+from .analyse import get_param_uncert, get_param_uncert_part
+from .burstrain import generate_burst_train, punkt_train
 from .get_data import get_obs
 from .mrprior import mr_prior
 from .run_emcee import runemcee
-from .analyse import get_param_uncert_part, get_param_uncert
+from .run_model import burst_time_match, runmodel
+from .settle import settle
 
 HAS_BILBY = False
 try:
     # required for using dynesty sampler
     import bilby
+
     from .run_bilby import runbilby
 
     HAS_BILBY = True
@@ -232,9 +234,7 @@ def create_logger():
 
 logger = create_logger()
 
-
 # -------------------------------------------------------------------------#
-
 
 __all__ = "Beans"
 
