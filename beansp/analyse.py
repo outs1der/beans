@@ -12,6 +12,7 @@ import sys
 from scipy.stats import gaussian_kde
 import scipy.stats as stats
 import matplotlib.mlab as mlab
+
 # import tables
 from scipy.interpolate import interp1d
 from chainconsumer import ChainConsumer
@@ -35,12 +36,12 @@ from .get_data import *
 from .run_emcee import runemcee
 
 
-def get_param_uncert_obs(param_array, percentile=[16,50,84]):
-    '''
+def get_param_uncert_obs(param_array, percentile=[16, 50, 84]):
+    """
     Get uncertainties on predicted parameters. This routine accepts a
     list-of-lists with (for example) the start times of bursts for each
     walker and each timestep:
-      [ [ t1, t2, t3, t4... tn ], 
+      [ [ t1, t2, t3, t4... tn ],
         [ t1, t2, t3, t4... tn ],
             .
             .
@@ -58,7 +59,7 @@ def get_param_uncert_obs(param_array, percentile=[16,50,84]):
     :param param_array: array of dimension (nsteps*walkers, nbursts) listing the predicted values
 
     :return: dict with one or more entries, each with key of the number of bursts and a list of tuples giving parameter centroid and limits
-    '''
+    """
 
     try:
         numburstssim = np.shape(param_array)[1]
@@ -74,14 +75,16 @@ def get_param_uncert_obs(param_array, percentile=[16,50,84]):
 
         return result
 
-    plist = map(lambda v: (v[1], v[2]-v[1], v[1]-v[0]),
-        zip(*np.percentile(param_array, percentile, axis=0)))
+    plist = map(
+        lambda v: (v[1], v[2] - v[1], v[1] - v[0]),
+        zip(*np.percentile(param_array, percentile, axis=0)),
+    )
 
     return {numburstssim: list(plist)}
 
 
-def get_param_uncert_part(param_array, percentile=[16,50,84], partition=None):
-    '''
+def get_param_uncert_part(param_array, percentile=[16, 50, 84], partition=None):
+    """
     As for get_param_uncert_obs, but uses a "partition" array which
     divides the set of lists into discrete groups for analysis
 
@@ -89,13 +92,17 @@ def get_param_uncert_part(param_array, percentile=[16,50,84], partition=None):
     :param partition: arbitrary array of same length as the first dimension of param_array
 
     :return: dict with one or more entries, each with key from the partition array and a list of tuples giving parameter centroid and limits
-    '''
+    """
 
     if partition is None:
         return get_param_uncert_obs(param_array, percentile)
 
     if len(partition) != len(param_array):
-        print ('** ERROR ** partition array is wrong shape ({} != {},?), ignoring'.format(len(partition),len(param_array)))
+        print(
+            "** ERROR ** partition array is wrong shape ({} != {},?), ignoring".format(
+                len(partition), len(param_array)
+            )
+        )
         partition = None
 
     # now loop over the discrete partition elements and generate the stats
@@ -110,17 +117,16 @@ def get_param_uncert_part(param_array, percentile=[16,50,84], partition=None):
     return result
 
 
-def get_param_uncert(param_array, percentile=[16,50,84]):
-    '''
+def get_param_uncert(param_array, percentile=[16, 50, 84]):
+    """
     Calculate uncertainties on individual (scalar) parameters.
 
     :param param_array: array of parameter values to calculate percentiles
     :param percentile: percentiles to calculate, normally 1-sigma
     :return: array of percentile values; by default, the 50th percentile,
       upper error and lower error
-    '''
+    """
 
     v = np.percentile(param_array, percentile, axis=0)
 
-    return np.array([v[1], v[2]-v[1], v[1]-v[0]])
-
+    return np.array([v[1], v[2] - v[1], v[1] - v[0]])

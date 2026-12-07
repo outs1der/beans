@@ -1,4 +1,4 @@
-""" tests likelihood and prior functions for the emcee initialisation """
+"""tests likelihood and prior functions for the emcee initialisation"""
 
 from beansp.mrprior import mr_prior
 import numpy as np
@@ -15,11 +15,12 @@ import pathlib
 
 
 def test_fit_file():
-    
+
     M = 1.4
     R = 11.2
 
     return mr_prior(M, R)
+
 
 # def test_lnprior(theta):
 
