@@ -1321,25 +1321,26 @@ class Beans:
             tuple_order = DEFAULT_TUPLE_ORDER
 
         # If theta provided but no fixed, use default theta for missing keys
+        # The default values are set as fixed during MCMC
         elif (type(theta) is dict) & (fixed is None):
             tuple_order = tuple(theta.keys())
             for key in DEFAULT_THETA:
                 if key not in theta:
                     logger.info(
-                        f"No value provided for {key}. Using fixed default value."
+                        f"No value provided for {key}. Using default value and fixing it for MCMC."
                     )
 
-        # If theta and fixed provided, use fixed for keys in fixed, and default for missing keys in theta
+        # If theta and fixed provided, fixed values override the standard values in DEFAULT_THETA
+        # These are then set as fixed values during MCMC
         elif (type(theta) is dict) & (type(fixed) is dict):
             tuple_order = tuple(theta.keys())
             for key in DEFAULT_THETA:
                 if key in fixed:
                     DEFAULT_THETA[key] = fixed[key]
-                    logger.info("Fixing {} value for MCMC.".format(key))
+                    logger.info(f"Fixing {key} value for MCMC."))
                 elif key not in theta:
-                    logger.info(
-                        "No value provided for {}. Using default value.".format(key)
-                    )
+                    logger.info(f"No value provided for {key}. Using default value and fixing it for MCMC.")
+
         # If theta is tuple, convert to dict using default tuple order
         # Important for backwards compatibility with older versions of beans
         elif type(theta) is tuple:
@@ -3111,8 +3112,6 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
         # have to duplicate the calculation of redshift and gravity here, as
         # those quantities are not saved to the samples
-        # TODO: I think this really should be 7 below, as the (optional) 7 & 8th parameters are mass and radius; but they
-        #   are always both present, so probably no issue
         if self.ndim >= 8:
             M = np.array(self.samples[:, 6]) * const.M_sun.to('g')  # cgs
             R = np.array(self.samples[:, 7]) * 1e5 * u.cm  # cgs
