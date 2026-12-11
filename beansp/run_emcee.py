@@ -1,10 +1,9 @@
-import numpy as np
-import emcee
-import sys
-import pickle
 from multiprocessing import Pool
-import time
+
+import emcee
 import h5py
+import numpy as np
+
 
 
 def set_initial_positions(bean, theta, nwalkers, prior, scale=1e-4):
@@ -26,18 +25,13 @@ def set_initial_positions(bean, theta, nwalkers, prior, scale=1e-4):
     valid = np.array([prior(bean, pos[i]) != -np.inf for i in range(nwalkers)])
 
     print(
-        "Initial walker positions within {} of supplied parameter vector, checking for consistency with prior...".format(
-            scale
-        )
-    )
+        'Initial walker positions within {} of supplied parameter vector, checking for consistency with prior...'.format(
+            scale))
 
     # print (len(np.where(~valid)[0]))
     while (len(np.where(~valid)[0])) > 0:
-        pos[~valid] = [
-            theta + scale * np.random.randn(ndim)
-            for i in range(len(np.where(~valid)[0]))
-        ]
-        valid = np.array([prior(bean, pos[i]) != -np.inf for i in range(nwalkers)])
+        pos[~valid] = [theta + scale * np.random.randn(ndim) for i in range(len(np.where(~valid)[0]))]
+        valid = np.array([prior(pos[i]) != -np.inf for i in range(nwalkers)])
         # print (len(np.where(~valid)[0]))
 
     return list(pos)
@@ -114,26 +108,15 @@ def runemcee(
         # logic here is, that if nsteps > steps_so_far, then you're
         # restarting to try to complete the original nsteps target
         if nsteps - steps_so_far > 0:
-            print(
-                "    Continuing run={} with {} walkers from {}/{} steps...".format(
-                    run_id, nwalkers, steps_so_far, nsteps
-                )
-            )
+            print('    Continuing run={} with {} walkers from {}/{} steps...'.format(run_id, nwalkers, steps_so_far,
+                                                                                     nsteps))
             nsteps -= steps_so_far
         else:
-            print(
-                "    Extending run={} with {} walkers after {} steps done...".format(
-                    run_id, nwalkers, steps_so_far
-                )
-            )
+            print('    Extending run={} with {} walkers after {} steps done...'.format(run_id, nwalkers, steps_so_far))
     else:
         reader.reset(nwalkers, ndim)
 
-        print(
-            "    Running run={} with {} walkers, target {} steps...".format(
-                run_id, nwalkers, nsteps
-            )
-        )
+        print('    Running run={} with {} walkers, target {} steps...'.format(run_id, nwalkers, nsteps))
 
     # implement multiprocessing following the simple example here:
     # https://emcee.readthedocs.io/en/stable/tutorials/parallel
@@ -164,7 +147,7 @@ def runemcee(
         if pos is not None:
             # warning is probably not necessary since we've already vetted
             # the positions in beans.do_run
-            print("\n    ** WARNING ** setting walkers at provided position vector")
+            print('\n    ** WARNING ** setting walkers at provided position vector')
         elif restart == True:
             pos = sampler.get_last_sample()
         else:
@@ -189,23 +172,15 @@ def runemcee(
             # average over the whole run, or instantaneous)
             accept_frac = np.mean(sampler.acceptance_fraction)
             # print (np.shape(sampler.acceptance_fraction))
-            if (
-                (accept_frac < accept_frac_range[0])
-                | (accept_frac > accept_frac_range[1])
-            ) & (not accept_frac_warn):
-                print(
-                    "** WARNING ** acceptance fraction {:.3f} outside desired range {}-{}".format(
-                        accept_frac, *accept_frac_range
-                    )
-                )
+            if ((accept_frac < accept_frac_range[0]) |
+                (accept_frac > accept_frac_range[1])) & (not accept_frac_warn):
+                print('** WARNING ** acceptance fraction {:.3f} outside desired range {}-{}'.format(accept_frac,
+                                                                                                    *accept_frac_range))
                 accept_frac_warn = True
 
-            with open(f"{run_id}_acceptancefraction.txt", "a") as f:
-                np.savetxt(
-                    f,
-                    np.c_[float(sampler.iteration), stretch_a, accept_frac],
-                    fmt="%1.4e, %1.4f, %1.4f",
-                )
+            with open(f'{run_id}_acceptancefraction.txt', 'a') as f:
+                np.savetxt(f, np.c_[float(sampler.iteration), stretch_a, accept_frac],
+                           fmt='%1.4e, %1.4f, %1.4f')
 
             # Compute the autocorrelation time so far
             # Using tol=0 means that we'll always get an estimate even

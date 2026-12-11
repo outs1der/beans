@@ -116,4 +116,6 @@ ENV/
 .mypy_cache/
 
 # ruff format files
-*.ruff
+ruff.toml
+pyproject.toml
+.ruff.toml
