@@ -3639,7 +3639,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                         logger.warning('missing likelihood compoonents in breakdown')
                         return
 
-                pprior = self.lnprior(self.last[_i, :])
+                pprior = self.lnprior(self, self.last[_i, :])
                 probs.loc[_i] = [ptot, pprior, p_time, p_fluen, p_alpha, p_pflux]
 
             self.probs = probs
