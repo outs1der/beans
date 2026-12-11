@@ -544,7 +544,7 @@ def prior_1808(bean, theta_in, latex=False):
         return ['$U[10^{-5},0.76]$', 'beta', '$U[10^{-6},5]$',
                 '$U[1,20]$', '$U[0.01,2]$', '$U[0.01,10]$',
                 'steiner', 'steiner', '$U[1,10]$']
-                
+
     default_theta = bean.default_theta
     if type(theta_in) is not dict:
         theta = tuple_to_dict(theta_in, bean.tuple_order)
@@ -1326,8 +1326,9 @@ class Beans:
             for key in DEFAULT_THETA:
                 if key not in theta:
                     logger.info(
-                        "No value provided for {}. Using default value.".format(key)
+                        f"No value provided for {key}. Using fixed default value."
                     )
+
         # If theta and fixed provided, use fixed for keys in fixed, and default for missing keys in theta
         elif (type(theta) is dict) & (type(fixed) is dict):
             tuple_order = tuple(theta.keys())
@@ -3118,8 +3119,6 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
             redshift = np.power((1 - (2 * G * M / (R * c ** 2))), -0.5).value
             gravity = (M * redshift * G / R ** 2 / (u.cm / u.s ** 2)).value  # cgs
-
-        with open(file, 'w') as f:
 
         with open(file, "w") as f:
             # set up all the columns for the first header
