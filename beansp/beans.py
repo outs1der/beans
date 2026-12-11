@@ -1337,7 +1337,7 @@ class Beans:
             for key in DEFAULT_THETA:
                 if key in fixed:
                     DEFAULT_THETA[key] = fixed[key]
-                    logger.info(f"Fixing {key} value for MCMC."))
+                    logger.info(f"Fixing {key} value for MCMC.")
                 elif key not in theta:
                     logger.info(f"No value provided for {key}. Using default value and fixing it for MCMC.")
 
