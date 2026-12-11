@@ -31,7 +31,7 @@ def set_initial_positions(bean, theta, nwalkers, prior, scale=1e-4):
     # print (len(np.where(~valid)[0]))
     while (len(np.where(~valid)[0])) > 0:
         pos[~valid] = [theta + scale * np.random.randn(ndim) for i in range(len(np.where(~valid)[0]))]
-        valid = np.array([prior(pos[i]) != -np.inf for i in range(nwalkers)])
+        valid = np.array([prior(bean, pos[i]) != -np.inf for i in range(nwalkers)])
         # print (len(np.where(~valid)[0]))
 
     return list(pos)
