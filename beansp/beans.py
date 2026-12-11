@@ -8,32 +8,36 @@
 """Main module. This has functions that do the sampling, save the chains, and analyse the results."""
 
 ## Python packages required:
-import matplotlib.pyplot as plt
-import numpy as np
-from matplotlib.colors import LogNorm
 
-# don't show the annoying np.float64(...
-np.set_printoptions(legacy='1.25')
-import pandas as pd
-import emcee
-import astropy.units as u
-import astropy.constants as const
-from astropy.table import Table, MaskedColumn
-from astropy.time import Time
-from matplotlib.ticker import MaxNLocator
-from scipy.interpolate import splrep, BSpline, splint
-from chainconsumer import *
-from multiprocessing import cpu_count
-from math import erf
-import os, sys
-import logging
+import ast
 import gzip
-import time
-from configparser import ConfigParser
+import logging
+import os
 import pickle
+import string
+import sys
+import time
 
 # import pkg_resources  # part of setuptools
+import astropy.constants as const
+import astropy.units as u
+import emcee
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+np.set_printoptions(legacy="1.25")  # don't show the annoying np.float64(...
+from configparser import ConfigParser
 from importlib.metadata import version
+from math import erf
+from multiprocessing import cpu_count
+
+from astropy.table import MaskedColumn, Table
+from astropy.time import Time
+from chainconsumer import *
+from matplotlib.colors import LogNorm
+from matplotlib.ticker import MaxNLocator
+from scipy.interpolate import BSpline, splint, splrep
 
 try:
     # this will fail if the package is not pip-installed
@@ -50,9 +54,9 @@ USETEX = True
 # Set the default font to Times; this doesn't seem to affect the
 # ChainConsumer plots
 
-plt.rcParams['font.family'] = 'serif'
-plt.rcParams['font.serif'] = ['Times']
-plt.rcParams['text.usetex'] = USETEX
+plt.rcParams["font.family"] = "serif"
+plt.rcParams["font.serif"] = ["Times"]
+plt.rcParams["text.usetex"] = USETEX
 
 # figure defaults, based on PASA preprint on A4 paper
 
@@ -84,18 +88,28 @@ MIN_SAMPLES_PLOT = 1000  # don't show posteriors or predictions if you have fewe
 # Some constants & standard units
 
 BSTART_ERR = 10 * u.min  # Default uncertainty for burst start times
-M_NS = 1.4  # canonical NS mass [M_sun]
-R_NS = 11.2  # canonical NS mass [km]
 FLUX_U, FLUX_U_LATEX = 1e-9 * u.erg / u.cm ** 2 / u.s, r"$10^{-9}\,{\rm erg\,cm^{-2}\,s^{-1}}$",
 FLUEN_U, FLUEN_U_LATEX = 1e-6 * u.erg / u.cm ** 2, r"$10^{-6}\,{\rm erg\,cm^{-2}}$"
 
+DEFAULT_THETA = {
+    "X": 0.41,
+    "Z": 0.0151,
+    "Q_b": 0.6,
+    "dist": 3.2,
+    "xi_b": 1.0,
+    "xi_p": 1.6,
+    "M_NS": 1.4,
+    "R_NS": 11.2,
+    "f_t": 1.0,
+}
+DEFAULT_TUPLE_ORDER = ("X", "Z", "Q_b", "dist", "xi_b", "xi_p", "M_NS", "R_NS", "f_t")
 # Adopted value of the Eddington luminosity/peak luminosity of PRE bursts
 # (preliminary values from Galloway et al. 2026, in prep)
 
 L_EDD = 3.5e38 * u.erg / u.s
 L_EDD_ERR = 1.6e38 * u.erg / u.s
 
-BILBY_OUTPUT = 'bilby_out'
+BILBY_OUTPUT = "bilby_out"
 
 # some parameter limits etc
 # current parameter list has at most 9 fit parameters:
@@ -138,27 +152,28 @@ LNPROB_USES_LNLIKE_SYS = True
 
 # plot defaults
 
-FLUX_COLOUR = 'tab:red'
-BURSTS_COLOUR = 'tab:blue'
-OBS_COLOUR = 'tab:grey'
+FLUX_COLOUR = "tab:red"
+BURSTS_COLOUR = "tab:blue"
+OBS_COLOUR = "tab:grey"
 DOT_SIZE = 9
 CIRC_SIZE = 5
 STAR_SIZE = 7
 
 # -------------------------------------------------------------------------#
 ## load local  modules
-from .settle import settle
-from .burstrain import punkt_train, generate_burst_train
-from .run_model import runmodel, burst_time_match
+from .analyse import get_param_uncert, get_param_uncert_part
+from .burstrain import generate_burst_train, punkt_train
 from .get_data import get_obs
 from .mrprior import mr_prior
 from .run_emcee import runemcee
-from .analyse import get_param_uncert_part, get_param_uncert
+from .run_model import burst_time_match, runmodel
+from .settle import settle
 
 HAS_BILBY = False
 try:
     # required for using dynesty sampler
     import bilby
+
     from .run_bilby import runbilby
 
     HAS_BILBY = True
@@ -168,8 +183,8 @@ except:
 # multiepoch_mcmc is required to use the grid_interp model
 has_multiepoch_mcmc = True
 try:
-    # TODO perhaps pull the path from an environment variable instead
-    sys.path.append('/Users/duncan/python/multiepoch_mcmc')
+    # TODO: perhaps pull the path from an environment variable instead
+    sys.path.append("/Users/duncan/python/multiepoch_mcmc")
     from multiepoch_mcmc import grid_interpolator
 
     from .grid_interp import grid_interp
@@ -186,7 +201,7 @@ def create_logger():
     if not logger.handlers:  # Check if created before, otherwise a reload will add handlers
         logger.setLevel(logging.INFO)
         handler = logging.StreamHandler()
-        formatter = logging.Formatter('%(levelname)s: %(name)s: %(message)s')
+        formatter = logging.Formatter("%(levelname)s: %(name)s: %(message)s")
         handler.setFormatter(formatter)
         logger.addHandler(handler)
         logger.propagate = False  # prevent duplicate messages
@@ -199,9 +214,7 @@ logger = create_logger()
 # -------------------------------------------------------------------------#
 
 
-__all__ = (
-    "Beans"
-)
+__all__ = "Beans"
 
 
 def strmeas(val, err, err_hi=None, mask_str='--'):
@@ -219,13 +232,13 @@ def strmeas(val, err, err_hi=None, mask_str='--'):
     :param err_hi: upper uncertainty
 
     :returns: formatted string
-    '''
+   '''
 
     def min_sig_fig(err):
-        '''
+        """
         Determines the minimum number of significang figures to represent
         an error
-        '''
+        """
 
         fudge = 0.0222764
 
@@ -267,20 +280,18 @@ def strmeas(val, err, err_hi=None, mask_str='--'):
 
     lmin = int(min([n_lo, n_hi]))
 
-    if (lmin < 0):
-
+    if lmin < 0:
         # Floating point value
 
-        rtnfmt = ':.{}f'.format(-lmin)
+        rtnfmt = ":.{}f".format(-lmin)
         if np.allclose(round(err, -lmin), round(err_hi, -lmin)):
             # symmetric errors
             res = sym_templ.format(rtnfmt, rtnfmt).format(val, err)
         else:
             # asymmetric errors
-            errfmt = ':+.{}f'.format(-lmin)
+            errfmt = ":+.{}f".format(-lmin)
             res = asym_templ.format(rtnfmt, errfmt, errfmt).format(val, -err, err_hi)
     else:
-
         # Integer value
 
         rtnfmt = ':d'
@@ -325,15 +336,17 @@ def lnZprior(z):
     )
 
 
-def prior_func(theta_in, latex=False):
+def prior_func(bean, theta_in, latex=False):
     """
     This function is the default prior and implements a simple box prior
     for all the parameters. Notably the systematic error on the burst
     times is limited to 10, which gives a maximum absolute error on the
     times of 10*BSTART_ERR = 100 min
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
+    :param order: parameter vector that contains the order of theta_in tuple
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
 
     :return: prior probability
@@ -345,23 +358,48 @@ def prior_func(theta_in, latex=False):
                 '$U[1,20]$', '$U[0.01,2]$', '$U[0.01,10]$',
                 '$U[1.15,2.5]$', '$U[9,17]$', '$U[1,10]$']
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra):]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
+
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
     # reasonable limits.
-    if (0.00001 < X < 0.76) and (0.00001 < Z < 0.056) and \
-        (0.000001 <= Q_b < 5.0) and (1 < dist < 20) and \
-        (0.01 < xi_b < 2) and (0.01 < xi_p < 10) and \
-        (1 <= f_t < 10) and \
-        (1.15 < mass < 2.5) and (9 < radius < 17):
+    if (
+        (0.00001 < X < 0.76)
+        and (0.00001 < Z < 0.056)
+        and (0.000001 <= Q_b < 5.0)
+        and (1 < dist < 20)
+        and (0.01 < xi_b < 2)
+        and (0.01 < xi_p < 10)
+        and (1 <= f_t < 10)
+        and (1.15 < mass < 2.5)
+        and (9 < radius < 17)
+    ):
         return 0.0
     else:
         return -np.inf
 
 
-def prior_kepler(theta_in, latex=False):
+def prior_kepler(bean, theta_in, latex=False):
     """
     This function applies a more restrictive prior suitable for use with
     the corr_kepler correction function, which is only defined over the
@@ -369,6 +407,7 @@ def prior_kepler(theta_in, latex=False):
 
     Otherwise identical to :func:`beans.prior_func`;
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -382,28 +421,54 @@ def prior_kepler(theta_in, latex=False):
                 '$U[1,20]$', '$U[0.01,2]$', '$U[0.01,10]$',
                 '$U[1.15,2.5]$', '$U[9,17]$', '$U[1,10]$']
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra):]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
+
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
     # reasonable limits.
-    if (0.2 < X < 0.8) and (0.005 < Z < 0.1) and \
-        (0.000001 <= Q_b < 5.0) and (1 < dist < 20) and \
-        (0.01 < xi_b < 2) and (0.01 < xi_p < 10) and \
-        (1 <= f_t < 10) and \
-        (1.15 < mass < 2.5) and (9 < radius < 17):
+    if (
+        (0.2 < X < 0.8)
+        and (0.005 < Z < 0.1)
+        and (0.000001 <= Q_b < 5.0)
+        and (1 < dist < 20)
+        and (0.01 < xi_b < 2)
+        and (0.01 < xi_p < 10)
+        and (1 <= f_t < 10)
+        and (1.15 < mass < 2.5)
+        and (9 < radius < 17)
+    ):
         return 0.0
     else:
         return -np.inf
 
 
-def prior_mr(theta_in, latex=False):
+def prior_mr(bean, theta_in, latex=False):
     """
     This function implements a simple box prior for all the parameters
     excluding mass and radius, which comes instead from
     :meth:`Beans.mr_prior` as also used for prior_1808.
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, *mass*, *radius*, and (optionally) *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -417,23 +482,46 @@ def prior_mr(theta_in, latex=False):
                 '$U[1,20]$', '$U[0.01,2]$', '$U[0.01,10]$',
                 'steiner', 'steiner', '$U[1,10]$']
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra):]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
+
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
     # reasonable limits.
-    if (0.00001 < X < 0.76) and (0.000010000001 < Z < 0.056) and \
-        (0.000001 <= Q_b < 5.0) and (1 < dist < 20) and \
-        (0.01 < xi_b < 2) and (0.01 < xi_p < 10) and \
-        (1 <= f_t < 10):
-
+    if (
+        (0.00001 < X < 0.76)
+        and (0.000010000001 < Z < 0.056)
+        and (0.000001 <= Q_b < 5.0)
+        and (1 < dist < 20)
+        and (0.01 < xi_b < 2)
+        and (0.01 < xi_p < 10)
+        and (1 <= f_t < 10)
+    ):
         return 0.0 + mr_prior(mass, radius)
     else:
         return -np.inf
 
 
-def prior_1808(theta_in, latex=False):
+def prior_1808(bean, theta_in, latex=False):
     """
     This function implements a simple box prior for all the parameters
     excluding mass and radius, which comes instead from
@@ -443,6 +531,7 @@ def prior_1808(theta_in, latex=False):
     This prior is explicitly intended for use with SAX J1808.4-3658, and
     should only be used with extreme caution in other cases!
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, *mass*, *radius*, and (optionally) *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -455,30 +544,166 @@ def prior_1808(theta_in, latex=False):
         return ['$U[10^{-5},0.76]$', 'beta', '$U[10^{-6},5]$',
                 '$U[1,20]$', '$U[0.01,2]$', '$U[0.01,10]$',
                 'steiner', 'steiner', '$U[1,10]$']
+                
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra):]
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
 
     # upper bound and lower bounds of each parameter defined here. Bounds were
     # found by considering an estimated value for each parameter then giving
     # reasonable limits.
-    if (0.00001 < X < 0.76) and (Z > 0.000010000001) and \
-        (0.000001 <= Q_b < 5.0) and (1 < dist < 20) and \
-        (0.01 < xi_b < 2) and (0.01 < xi_p < 10) and \
-        (1 <= f_t < 10):
-
+    if (
+        (0.00001 < X < 0.76)
+        and (Z > 0.000010000001)
+        and (0.000001 <= Q_b < 5.0)
+        and (1 < dist < 20)
+        and (0.01 < xi_b < 2)
+        and (0.01 < xi_p < 10)
+        and (1 <= f_t < 10)
+    ):
         return 0.0 + lnZprior(Z) + mr_prior(mass, radius)
     else:
         return -np.inf
 
 
-def prior_grid(theta_in, latex=False):
+def prior_1820_30(bean, theta_in, latex=False):
+    """
+    This function implements a simple box prior for all the parameters
+
+    This prior is explicitly intended for use with 4U 1820-30
+
+    :param bean: bean object containing all information about current run
+    :param theta_in: Dictionary or tuple containing simulation parameters, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
+      *xi_p*, *mass*, *radius*, and *f_t*
+    :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
+
+    :return: prior probability
+    """
+
+    default_theta = bean.default_theta
+
+    # Theta_in is passed as tuple from emcee, so need to convert to dictionary
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    # Need to call dict() so that self.theta isnt modified if passed as theta_in
+    else:
+        theta = dict(theta_in)
+
+    # Replace missing theta values with default values from bean.default_theta
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+        theta["X"],
+        theta["Z"],
+        theta["Q_b"],
+        theta["dist"],
+        theta["xi_b"],
+        theta["xi_p"],
+        theta["M_NS"],
+        theta["R_NS"],
+        theta["f_t"],
+    )
+
+    # upper bound and lower bounds of each parameter defined here. Bounds were
+    # found by considering an estimated value for each parameter then giving
+    # reasonable limits.
+    # Assuming a Gaussing prior for each parameter, the mean and standard deviation are defined below.
+    if (
+        (0.0 < X < 0.4)
+        and (0.00001 < Z < 0.1)
+        and (0.000001 <= Q_b < 5.0)
+        and (1 < dist < 10)
+        and (0.01 < xi_b < 2)
+        and (0.01 < xi_p < 10)
+        and (1 <= f_t < 10)
+        and (1.15 < mass < 2.5)
+        and (6 < radius < 17)
+    ):
+        mu_x, sigma_x = 0.05, 0.05
+        mu_z, sigma_z = 0.02, 0.01
+        mu_qb, sigma_qb = 0.4, 0.1
+        mu_dist, sigma_dist = 7.6, 0.4
+        mu_xi_b, sigma_xi_b = 1.32, 0.1
+        mu_xi_p, sigma_xi_p = 2.0, 0.1
+        mu_mass, sigma_mass = 1.58, 0.3
+        mu_radius, sigma_radius = 9.1, 1.8
+
+        prob_X = -0.5 * (X - mu_x) ** 2 / sigma_x**2
+        prob_Z = -0.5 * (Z - mu_z) ** 2 / sigma_z**2
+        prob_Qb = -0.5 * (Q_b - mu_qb) ** 2 / sigma_qb**2
+        prob_dist = -0.5 * (dist - mu_dist) ** 2 / sigma_dist**2
+        prob_xi_b = -0.5 * (xi_b - mu_xi_b) ** 2 / sigma_xi_b**2
+        prob_xi_p = -0.5 * (xi_p - mu_xi_p) ** 2 / sigma_xi_p**2
+        prob_mass = -0.5 * (mass - mu_mass) ** 2 / sigma_mass**2
+        prob_radius = -0.5 * (radius - mu_radius) ** 2 / sigma_radius**2
+        return (
+            0.0
+            + prob_X
+            + prob_Z
+            + prob_Qb
+            + prob_dist
+            + prob_xi_b
+            + prob_xi_p
+            + prob_mass
+            + prob_radius
+        )
+
+    else:
+        return -np.inf
+
+
+def tuple_to_dict(theta_tuple, tuple_order):
+    # Converts tuple to dictionary
+    # Need to know the order of the tuple so keys can be mapped correctly
+    theta_dict = {}
+
+    i = 0
+    for param in tuple_order:
+        theta_dict[param] = theta_tuple[i]
+        i += 1
+
+    return theta_dict
+
+
+def dict_to_tuple(theta_dict, tuple_order):
+    # Converts dictionary to a tuple in a set order
+    # Need to know the order of the tuple so values can be mapped correctly
+    theta_list = []
+
+    for param in tuple_order:
+        theta_list.append(theta_dict[param])
+    theta_tuple = tuple(theta_list)
+    return theta_tuple
+
+
+def prior_grid(bean, theta_in, latex=False):
     """
     This function is to accompany grid_interp and implements a simple
     box prior for all the parameters, respecting the grid range
 
     Otherwise identical to :func:`beans.prior_func`;
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
     :param latex: if True, just return the prior limits suitable for inclusion in a LaTeX table
@@ -495,35 +720,48 @@ def prior_grid(theta_in, latex=False):
     c = const.c.to('cm s-1')
     G = const.G.to('cm3 g-1 s-2')
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [M_NS, R_NS, 1.0][len(extra):]
+    default_theta = bean.default_theta
+    if type(theta_in) is not dict:
+        theta = tuple_to_dict(theta_in, bean.tuple_order)
+    else:
+        theta = dict(theta_in)
 
-    R = radius * 1e5 * u.cm  # cgs
-    M = mass * const.M_sun.to('g')  # cgs
-    redshift = np.power((1 - (2 * G * M / (R * c ** 2))), -0.5).value
-    gravity = (M * redshift * G / R ** 2 / (u.cm / u.s ** 2)).value / 1e14  # cgs
+    for key in default_theta.keys():
+        if key not in theta.keys():
+            theta[key] = default_theta[key]
+
+    R = theta["R_NS"] * 1e5 * u.cm  # cgs
+    M = theta["M_NS"] * const.M_sun.to("g")  # cgs
+    redshift = np.power((1 - (2 * G * M / (R * c**2))), -0.5).value
+    gravity = (M * redshift * G / R**2 / (u.cm / u.s**2)).value / 1e14  # cgs
 
     # upper bound and lower bounds of each parameter defined here. Bounds are
     # determined by the limits of the grid
-    if (0.64 <= X <= 0.76) and (0.0025 <= Z <= 0.03) and \
-        (0.0 <= Q_b <= 0.6) and (1 < dist < 20) and \
-        (0.01 < xi_b < 2) and (0.01 < xi_p < 10) and \
-        (1 <= f_t < 10) and \
-        (1.86 < gravity < 3.45):
+    if (
+        (0.64 <= theta["X"] <= 0.76)
+        and (0.0025 <= theta["Z"] <= 0.03)
+        and (0.0 <= theta["Q_b"] <= 0.6)
+        and (1 < theta["dist"] < 20)
+        and (0.01 < theta["xi_b"] < 2)
+        and (0.01 < theta["xi_p"] < 10)
+        and (1 <= theta["f_t"] < 10)
+        and (1.86 < gravity < 3.45)
+    ):
         return 0.0
     else:
         return -np.inf
 
 
-def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
+def lnlike_nosys(bean, theta_in, x, y, yerr, components=False):
     """
     Calculate the "model" likelihood for the current walker position
     Calls runmodel which actually runs the model, either generating a
     burst train, or a set of runs for "ensemble" mode. Then extracts the
     relevant model outputs and calculates the likelihood.
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
-      *xi_p* and (optionally) *mass* & *radius*,
+      *xi_p*, *mass* & *radius*,
     :param x: the "independent" variable, passed to lnlike
     :param y: the "dependent" variable (i.e. measurements), passed to lnlike
     :param yerr: error estimates on y
@@ -532,17 +770,17 @@ def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
     """
 
     # define theta_in = model parameters, which we define priors for
-
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius = extra + [self.M_NS, self.R_NS][len(extra):]
+    if type(theta_in) is not dict:
+        theta_tuple = theta_in
+        theta_in = tuple_to_dict(theta_tuple, bean.tuple_order)
 
     # call model (function runmodel, in run_model.py) to generate the burst
     # train, or the set of bursts (for "ensemble" mode. In earlier versions
     # the corresponding IDL function was defined as
     # modeldata(base, z, x, r1, r2 ,r3)
 
-    assert np.allclose(y, self.y)
-    model, valid, model2 = runmodel(theta_in, self, debug=False)
+    assert np.allclose(y, bean.y)
+    model, valid, model2 = runmodel(theta_in, bean, debug=False)
     if not valid:
         return -np.inf, model
 
@@ -552,7 +790,9 @@ def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
 
     # cpts = (self.y - (model)) ** 2 * inv_sigma2 - (np.log(inv_sigma2))
     # cpts = (self.y - model[:self.ly]) ** 2 * self.inv_sigma2 - self.log_inv_sigma2
-    cpts = -0.5 * (self.y - model[:self.ly]) ** 2 * self.inv_sigma2 + self.log_2pi_sigma2
+    cpts = (
+        -0.5 * (bean.y - model[: bean.ly]) ** 2 * bean.inv_sigma2 + bean.log_2pi_sigma2
+    )
 
     # if the peak fluxes are defined, add the components for the
     # likelihood here. First the lower limits for the non-PRE bursts:
@@ -573,7 +813,7 @@ def lnlike_nosys(self, theta_in, x, y, yerr, components=False):
     # if the components flag is set, also add those to the model dict
 
     if components:
-        model2['cpts'] = cpts
+        model2["cpts"] = cpts
 
     # Test if the result string is defined here. It is, so we return the selected elements of result
     # instead of the downselection in model
@@ -588,6 +828,7 @@ def lnlike_sys(bean, theta_in, x, y, yerr, components=False):
     factor for the burst times. If you want to run with that
     you need to swap this function out for :meth:`Beans.lnlike` in :meth:`Beans.lnprob`
 
+    :param bean: bean object containing all information about current run
     :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
       *xi_p*, and (optionally) *mass*, *radius* & *f_t*
     :param x: the "independent" variable, passed to lnlike
@@ -598,9 +839,14 @@ def lnlike_sys(bean, theta_in, x, y, yerr, components=False):
     """
 
     # define theta_in = model parameters, which we define priors for
+    if type(theta_in) is not dict:
+        theta_tuple = theta_in
+        theta_in = tuple_to_dict(theta_tuple, bean.tuple_order)
 
-    X, Z, Q_b, dist, xi_b, xi_p, *extra = theta_in
-    mass, radius, f_t = extra + [bean.M_NS, bean.R_NS, 1.0][len(extra):]
+    if "f_t" in theta_in.keys():
+        f_t = theta_in["f_t"]
+    else:
+        f_t = bean.default_theta["f_t"]
 
     # call model (function runmodel, in run_model.py) to generate the burst
     # train, or the set of bursts (for "ensemble" mode. In earlier versions
@@ -659,7 +905,7 @@ def lnlike_sys(bean, theta_in, x, y, yerr, components=False):
     # if the components flag is set, also add those to the model dict
 
     if components:
-        model2['cpts'] = cpts
+        model2["cpts"] = cpts
 
     # Test if the result string is defined here. It is, so we return the selected elements of result
     # instead of the downselection in model
@@ -793,12 +1039,10 @@ def mean_flux_linear(t1, t2, bean):
 
     sum = 0.0
     if (i1 < 0) and (i2 < 0):
-
         # Modified this section to just report the flux from the first measurement
 
         sum += (t2 - t1) * (a[0] + b[0] * tobs[0])
     else:
-
         # Add the contribution from the start time through to tobs[0], using the
         # gradient between the first pair of observations
 
@@ -866,12 +1110,18 @@ def restore(savefile=None):
     """
 
     if savefile is None:
-        logger.error('please enter a valid pickle file name for the archived Beans object')
+        logger.error(
+            "please enter a valid pickle file name for the archived Beans object"
+        )
         return
 
     if os.path.exists(savefile):
-        _bean = pickle.load(open(savefile, 'rb'))
-        logger.info('restored beans v{} object with run_id {}'.format(_bean.version, _bean.run_id))
+        _bean = pickle.load(open(savefile, "rb"))
+        logger.info(
+            "restored beans v{} object with run_id {}".format(
+                _bean.version, _bean.run_id
+            )
+        )
 
         # set the samples here
 
@@ -882,7 +1132,7 @@ def restore(savefile=None):
         return _bean
 
     else:
-        logger.error('file {} not found'.format(savefile))
+        logger.error("file {} not found".format(savefile))
 
 
 class Beans:
@@ -901,6 +1151,7 @@ class Beans:
     try:
         # Required for the distance_limit method
         import concord as cd
+
         HAS_CONCORD = True
     except:
         pass
@@ -910,7 +1161,8 @@ class Beans:
                  obsname=None, burstname=None, gtiname=None,
                  continuous=True, maxgap=2,
                  interp='linear', smooth=0.02, model=settle,
-                 theta=(0.41, 0.0151, 0.6, 3.2, 1.0, 1.6, 1.5, 11.8),
+                 theta=None,
+                 fixed=None,
                  sampler='emcee', fluen=True, alpha=False, pflux=True,
                  numburstssim=3, bc=1.0, ref_ind=1, threads=4,
                  test_model=True, restart=False, **kwargs):
@@ -940,9 +1192,9 @@ class Beans:
           'linear', or 'spline'
         :param smooth: smoothing factor for spline interpolation
         :param model: burst model to use, one of settle or grid_interp
-        :param theta: initial centroid values for walker model parameters, with
-          *X*, *Z*, *Q_b*, *d*, *xi_b*, *xi_p*, and (optionally) *mass*,
-          *radius*, & *f_t*
+        :param theta: dictionary containing initial centroid values for walker model parameters, with
+          *X*, *Z*, *Q_b*, *d*, *xi_b*, *xi_p*, *mass*, *radius*, & *f_t*
+        :param fixed: dictionary containing fixed values for walker model parameters, accepts the same keys as theta
         :param fluen: set to True (default) to include the fluences in the
           data for comparison, or False to omit
         :param alpha: set to True to include the alphas in the
@@ -971,12 +1223,18 @@ class Beans:
 
         self.from_archive = False
         self.valid = False
-        if 'ndim' in kwargs.keys():
-            logger.warning('parameter ndim is redundant (ignored), setting from len of param array')
-        if 'numburstsobs' in kwargs.keys():
-            logger.warning('parameter numburstsobs is redundant (ignored), setting from len of burst data')
-        if 'gti_checking' in kwargs.keys():
-            logger.warning('parameter gti_checking is redundant (ignored), setting from value of gtiname param')
+        if "ndim" in kwargs.keys():
+            logger.warning(
+                "parameter ndim is redundant (ignored), setting from len of param array"
+            )
+        if "numburstsobs" in kwargs.keys():
+            logger.warning(
+                "parameter numburstsobs is redundant (ignored), setting from len of burst data"
+            )
+        if "gti_checking" in kwargs.keys():
+            logger.warning(
+                "parameter gti_checking is redundant (ignored), setting from value of gtiname param"
+            )
 
         # Conversion factor between model predicted burst energy and
         # observed fluence. Multiply by this value to convert the burst
@@ -1004,7 +1262,9 @@ class Beans:
 
         self.gmrc2 = (2. * const.G * const.M_sun / (const.c ** 2 * u.km)).decompose()
 
-        print("# ---------------------------------------------------------------------------#")
+        print(
+            "# ---------------------------------------------------------------------------#"
+        )
         logger.info("initialising Beans object ...")
 
         # MCU: this is a solution to load packaged data compatible
@@ -1013,7 +1273,7 @@ class Beans:
         # alternative method is "from importlib.resources import files"
         # see https://setuptools.pypa.io/en/latest/userguide/datafiles.html
 
-        self.data_path = os.path.join(os.path.dirname(__file__), 'data')
+        self.data_path = os.path.join(os.path.dirname(__file__), "data")
         # print("data_path = " + data_path)
 
         # Only want to set the default values if both obsname and burstname
@@ -1031,7 +1291,7 @@ class Beans:
         if run_id is None:
             # run_id = os.path.join(self.data_path, '1808/test1')
             # moving away from including the path in the run_id
-            run_id = 'test1'
+            run_id = "test1"
 
         # apply the keyword values or defaults
 
@@ -1051,7 +1311,61 @@ class Beans:
             self.train_model = punkt_train
             self.maxgap = maxgap
 
+        # We want theta to be a dictionary
+        # Not a good idea to have a mutable type have a default value
+        # Therefore need to check which values have been input, and use default for the missing required parameters
+
+        # If no theta provided, use default theta
+        if theta is None:
+            theta = DEFAULT_THETA
+            tuple_order = DEFAULT_TUPLE_ORDER
+
+        # If theta provided but no fixed, use default theta for missing keys
+        elif (type(theta) is dict) & (fixed is None):
+            tuple_order = tuple(theta.keys())
+            for key in DEFAULT_THETA:
+                if key not in theta:
+                    logger.info(
+                        "No value provided for {}. Using default value.".format(key)
+                    )
+        # If theta and fixed provided, use fixed for keys in fixed, and default for missing keys in theta
+        elif (type(theta) is dict) & (type(fixed) is dict):
+            tuple_order = tuple(theta.keys())
+            for key in DEFAULT_THETA:
+                if key in fixed:
+                    DEFAULT_THETA[key] = fixed[key]
+                    logger.info("Fixing {} value for MCMC.".format(key))
+                elif key not in theta:
+                    logger.info(
+                        "No value provided for {}. Using default value.".format(key)
+                    )
+        # If theta is tuple, convert to dict using default tuple order
+        # Important for backwards compatibility with older versions of beans
+        elif type(theta) is tuple:
+            match len(theta):
+                case 6:
+                    tuple_order = DEFAULT_TUPLE_ORDER[:6]
+                case 7:
+                    tuple_order = DEFAULT_TUPLE_ORDER[:7]
+                case 8:
+                    tuple_order = DEFAULT_TUPLE_ORDER[:8]
+                case 9:
+                    tuple_order = DEFAULT_TUPLE_ORDER
+                case _:
+                    logger.error("Theta tuple of invalid length.")
+                    return
+            theta_tuple = theta
+            theta = tuple_to_dict(theta_tuple, tuple_order)
+        else:
+            logger.error(
+                "Invalid theta value supplied. Please check input is of type dict or tuple."
+            )
+            return
+
         self.theta = theta
+        self.fixed = fixed
+        self.tuple_order = tuple_order
+        self.default_theta = DEFAULT_THETA
 
         self.numburstssim = numburstssim
         self.lnprior = prior
@@ -1076,7 +1390,7 @@ class Beans:
                        'outdir']:  # bilby param
                 setattr(self, key, kwargs[key])
             else:
-                logger.warning('ignored init option {}={}'.format(key, kwargs[key]))
+                logger.warning("ignored init option {}={}".format(key, kwargs[key]))
 
         # following parameters control what goes into the likelihood
         # calcualtion
@@ -1089,31 +1403,31 @@ class Beans:
         # override the defaults above):
 
         config_file_exists = None
-        if (config_file is not None):
-            if (os.path.exists(config_file)):
+        if config_file is not None:
+            if os.path.exists(config_file):
                 config_file_exists = True
                 cmpr_alpha, cmpr_fluen, cmpr_pflux = False, True, True
-                logger.info('Reading run params from {} ...'.format(config_file))
+                logger.info("Reading run params from {} ...".format(config_file))
                 self.read_config(config_file)
-                logger.info('... done')
+                logger.info("... done")
                 # special here for the alpha and fluen parameters, which
                 # are replaced by the actual data values (if the option is
                 # True); (pre-v2.10 config files don't list alpha or fluen)
                 # pflux is even more confusing, because this is the name
                 # for the persistent fluxes (while the peak burst fluxes
                 # are bpflux)
-                if hasattr(self, 'alpha'):
+                if hasattr(self, "alpha"):
                     self.cmpr_alpha = self.alpha
                     alpha = self.alpha
-                if hasattr(self, 'fluen'):
+                if hasattr(self, "fluen"):
                     self.cmpr_fluen = self.fluen
                     fluen = self.fluen
-                if hasattr(self, 'pflux'):
+                if hasattr(self, "pflux"):
                     self.cmpr_pflux = self.pflux
                     pflux = self.pflux
 
             else:
-                logger.error('config file not found, applying keywords')
+                logger.error("config file not found, applying keywords")
                 config_file_exists = False
 
         # below set the parameters which are not part of the config
@@ -1125,14 +1439,14 @@ class Beans:
         # we want to record whether we're including systematic errors
         # here; previously this was via the (boolean) has_systematic
 
-        self.ndim = len(self.theta)
-        if (self.ndim < NDIM_MIN) | (self.ndim > NDIM_MAX):
-            logger.error('number of dimensions of input parameter vector should be 6-9')
-            return
+        self.ndim = len(self.theta.keys())
+        # if (self.ndim < NDIM_MIN) | (self.ndim > NDIM_MAX):
+        #     logger.error("number of dimensions of input parameter vector should be 6-9")
+        #     return
         self.num_systematic = self.ndim - (NDIM_MAX - 1)
         if (self.num_systematic > 0) & (not LNPROB_USES_LNLIKE_SYS):
-            logger.warning('''likelihood calculation does not currently support systematic errors;
-                you need to swap out the lnlike method for lnlike_sys''')
+            logger.warning("""likelihood calculation does not currently support systematic errors;
+                you need to swap out the lnlike method for lnlike_sys""")
         # this check is redundant now that we only have systematic error on the times
         # if ((self.ndim == 9) & (not self.cmpr_fluen)) | \
         #     ((self.ndim == 10) & (not (self.cmpr_alpha and self.cmpr_fluen))):
@@ -1145,11 +1459,11 @@ class Beans:
         # which means a burst train will be generated; set obsname=None for
         # non-contiguous (ensemble mode) run
 
-        self.train = (self.obsname is not None)
+        self.train = self.obsname is not None
 
-        self.bstart_err = BSTART_ERR.to('d').value
-        self.M_NS = M_NS
-        self.R_NS = R_NS
+        self.bstart_err = BSTART_ERR.to("d").value
+        self.M_NS = DEFAULT_THETA["M_NS"]
+        self.R_NS = DEFAULT_THETA["R_NS"]
 
         self.matches = None
 
@@ -1165,30 +1479,34 @@ class Beans:
         result = get_obs(self, logger, alpha, fluen, pflux)
 
         if not result:
-            logger.error('please check the supplied input name(s) and re-try')
+            logger.error("please check the supplied input name(s) and re-try")
             return
 
         # for some older runs we need to add parameters here, that
         # are not listed in the .ini file
 
-        if (self.sampler == 'emcee') & (not hasattr(self, 'stretch_a')):
-            logger.warning('stretch_a not set or provided by .ini file, assuming default')
+        if (self.sampler == "emcee") & (not hasattr(self, "stretch_a")):
+            logger.warning(
+                "stretch_a not set or provided by .ini file, assuming default"
+            )
             self.stretch_a = 2.0
 
         # pre-calculate the sigmas and other parameters, for use in lnlike
 
         if self.burstname is not None:
-            self.inv_sigma2 = 1. / self.yerr[:self.ly] ** 2
+            self.inv_sigma2 = 1.0 / self.yerr[: self.ly] ** 2
             # In versons 2.56.1 and earlier, there was a missing factor of
             # 2\pi in this expression!
             self.log_2pi_sigma2 = np.log(2. * np.pi / self.inv_sigma2)
             if self.train:
                 # self.log_inv_sigma2[self.ref_ind] = 0.  # no contribution from the reference burst
-                self.log_2pi_sigma2[self.ref_ind] = 0.  # no contribution from the reference burst
+                self.log_2pi_sigma2[self.ref_ind] = (
+                    0.0  # no contribution from the reference burst
+                )
 
         # Set interpolation mode, and define averaging function
 
-        if not hasattr(self, 'interp'):
+        if not hasattr(self, "interp"):
             self.interp = interp
         assert self.interp in ('linear', 'spline')
         if self.interp == 'linear':
@@ -1196,7 +1514,7 @@ class Beans:
             self.mean_flux = mean_flux_linear
             self.smooth = None
         else:
-            if not hasattr(self, 'smooth'):
+            if not hasattr(self, "smooth"):
                 self.smooth = smooth
             self.tck_s = splrep(self.tobs, self.pflux, s=self.smooth)
             self.mean_flux = mean_flux_spline
@@ -1211,20 +1529,24 @@ class Beans:
 
         # here we want to parse the model function, which should have a
         # string representation something like <function settle at 0x1599b68b0>
-        _tmp = str(model).split(' ')
+        _tmp = str(model).split(" ")
         model_type, self.model_name = _tmp[0], None
         if len(_tmp) > 1:
             self.model_name = _tmp[1]
         if (model_type != '<function') | (self.model_name not in ['settle', 'grid_interp']):
             logger.error('model unknown or invalid, use one of settle or grid_interp')
             return
-        elif self.model_name == 'grid_interp':
+        elif self.model_name == "grid_interp":
             if not has_multiepoch_mcmc:
-                logger.error('can\'t find multiepoch_mcmc, cannot initialise GridInterpolator')
+                logger.error(
+                    "can't find multiepoch_mcmc, cannot initialise GridInterpolator"
+                )
                 return
 
             if self.cmpr_alpha:
-                logger.error('grid_interp doesn\'t currently provide alphas, set alpha=False')
+                logger.error(
+                    "grid_interp doesn't currently provide alphas, set alpha=False"
+                )
                 return
 
             # initialise the GridInterpolator object
@@ -1238,25 +1560,26 @@ class Beans:
 
         # Some checks here
 
-        if (self.sampler != 'emcee') & (not HAS_BILBY):
-            logger.error('using samplers other than emcee requires bilby')
+        if (self.sampler != "emcee") & (not HAS_BILBY):
+            logger.error("using samplers other than emcee requires bilby")
             return
 
         if self.cmpr_alpha and (not self.cmpr_fluen):
-            logger.error('need to include fluences as well as alphas')
+            logger.error("need to include fluences as well as alphas")
             return
 
-        if self.lnprior(self.theta) == -np.inf:
-            logger.error('supplied parameter vector is excluded by the prior')
+        if self.lnprior(self, self.theta) == -np.inf:
+            logger.error("supplied parameter vector is excluded by the prior")
             return
 
-        print("# ---------------------------------------------------------------------------#")
+        print(
+            "# ---------------------------------------------------------------------------#"
+        )
 
         # # -------------------------------------------------------------------------#
         # # TEST THE MODEL WORKS
         # # -------------------------------------------------------------------------#
         if test_model:
-
             logger.info("testing the model works & is valid ...")
 
             test, valid, test2 = runmodel(self.theta, self, debug=False)  # set debug to True for testing
@@ -1330,8 +1653,26 @@ Initial parameters:
         :param indent: number of characters to indent the string from the left
         """
 
-        X, Z, Q_b, dist, xi_b, xi_p, *extra = theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra):]
+        if type(theta) is not dict:
+            theta_dict = tuple_to_dict(theta, self.tuple_order)
+        else:
+            theta_dict = self.default_theta
+
+        for key in theta_dict.keys():
+            if key in theta:
+                theta_dict[key] = theta[key]
+
+        X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+            theta_dict["X"],
+            theta_dict["Z"],
+            theta_dict["Q_b"],
+            theta_dict["dist"],
+            theta_dict["xi_b"],
+            theta_dict["xi_p"],
+            theta_dict["M_NS"],
+            theta_dict["R_NS"],
+            theta_dict["f_t"],
+        )
 
         result = """#X = {:.3f} \\ hydrogen mass fraction
 #Z = {:.5f} \\ CNO mass fraction
@@ -1339,19 +1680,18 @@ Initial parameters:
 #d = {:.2f} kpc \\ source distance
 #xi_b = {:.3f} \\ anisotropy factor for burst emission
 #xi_p = {:.3f} \\ anisotropy factor for persistent emission""".format(
-            X, Z, Q_b, dist, xi_b, xi_p)
+            X, Z, Q_b, dist, xi_b, xi_p
+        )
         result = result + "\n#M_NS = {:.3f} M_sun \\ neutron star mass".format(mass)
-        if len(theta) <= 6:
-            result += ' (fixed)'
         result = result + "\n#R_NS = {:.3f} km \\ neutron star radius".format(radius)
-        if len(theta) <= 7:
-            result += ' (fixed)'
         if self.num_systematic == 1:
-            return (result + """
-#f_t = {:.3f} \\ systematic error term for burst times""".format(
-                f_t)).replace('#', ' ' * indent)
+            return (
+                result
+                + """
+#f_t = {:.3f} \\ systematic error term for burst times""".format(f_t)
+            ).replace("#", " " * indent)
 
-        return result.replace('#', ' ' * indent)
+        return result.replace("#", " " * indent)
 
     def mdot_Edd(self, X, radius):
         """
@@ -1393,7 +1733,7 @@ Initial parameters:
             file = self.run_id + '.ini'
 
         if (not clobber) and (os.path.isfile(file)):
-            logger.error('config file already exists, skipping write')
+            logger.error("config file already exists, skipping write")
             return
         else:
             cfgfile = open(file, "w")
@@ -1427,6 +1767,8 @@ Initial parameters:
             # Config.add_section("emcee")
             Config.add_section("sampler")
             Config.set("sampler", "theta", str(self.theta))
+            Config.set("sampler", "fixed", str(self.fixed))
+            Config.set("sampler", "tuple_order", str(self.tuple_order))
             Config.set("sampler", "numburstssim", str(self.numburstssim))
             Config.set("sampler", "prior", str(self.lnprior))
             Config.set("sampler", "corr", str(self.corr))
@@ -1455,76 +1797,94 @@ Initial parameters:
         """
 
         if file is None:
-            run_id = os.path.join(self.data_path, 'beans.ini')
+            run_id = os.path.join(self.data_path, "beans.ini")
 
-        int_params = ('ref_ind', 'numburstssim', 'nwalkers', 'nsteps', 'threads', 'maxgap', 'nlive')
-        float_params = ('bc', 'smooth', 'tref', 'stretch_a', 'dlogz')
+        int_params = (
+            "ref_ind",
+            "numburstssim",
+            "nwalkers",
+            "nsteps",
+            "threads",
+            "maxgap",
+            "nlive",
+        )
+        float_params = ("bc", "smooth", "tref", "stretch_a", "dlogz")
 
         if not os.path.isfile(file):
-            logger.error('config file not found')
+            logger.error("config file not found")
             return
 
         config = ConfigParser(allow_no_value=True)
         config.read(file)
 
         # Loop over sections, attributes
-
         for section in config.sections():
             # print("Section: %s" % section)
-            if section == 'emcee':
+            if section == "emcee":
                 # read the older formats prior to the different sampling options
-                setattr(self, 'sampler', 'emcee')
+                setattr(self, "sampler", "emcee")
             for option in config.options(section):
                 # print(
                 #     "x %s:::%s:::%s"
                 #     % (option, config.get(section, option), str(type(option))))
-                if option == 'theta':
-                    setattr(self, option,
-                            tuple(map(float, config.get(section, option)[1:-1].split(', '))))
+                if option == "theta":
+                    setattr(self, option, ast.literal_eval(config.get(section, option)))
+                elif option == "fixed":
+                    setattr(self, option, ast.literal_eval(config.get(section, option)))
                 elif option in float_params:
                     setattr(self, option, config.getfloat(section, option))
-                elif (option == 'prior'):
-                    function_name = config.get(section, option).split(' ')[1]
-                    if (function_name != str(self.lnprior).split(' ')[1]):
-                        logger.warning('''config file lists the prior function as {},
+                elif option == "tuple_order":
+                    setattr(self, option, ast.literal_eval(config.get(section, option)))
+                elif option == "prior":
+                    function_name = config.get(section, option).split(" ")[1]
+                    if function_name != str(self.lnprior).split(" ")[1]:
+                        logger.warning(
+                            """config file lists the prior function as {},
                 but supplied prior is {}
               To fully replicate the previous run you need to specify the
                 same prior using the prior=beans.{} flag on init
-'''.format(function_name, str(self.lnprior).split(' ')[1], function_name))
-                elif (option == 'model'):
-                    function_name = config.get(section, option).split(' ')[1]
-                    if (function_name != str(self.model).split(' ')[1]):
-                        logger.warning('''config file lists the model as {},
+""".format(function_name, str(self.lnprior).split(" ")[1], function_name)
+                        )
+                elif option == "model":
+                    function_name = config.get(section, option).split(" ")[1]
+                    if function_name != str(self.model).split(" ")[1]:
+                        logger.warning(
+                            """config file lists the model as {},
                 but supplied value is {}
               To fully replicate the previous run you need to specify the
                 same model using the model={} specification on init
-'''.format(function_name, str(self.model).split(' ')[1], function_name))
-                elif (option == 'corr'):
+""".format(function_name, str(self.model).split(" ")[1], function_name)
+                        )
+                elif option == "corr":
                     function_name = config.get(section, option)
-                    if function_name != 'None':
-                        function_name = function_name.split(' ')[1]
+                    if function_name != "None":
+                        function_name = function_name.split(" ")[1]
                     _scorr = str(self.corr)
-                    if _scorr != 'None':
-                        _scorr = _scorr.split(' ')[1]
-                    if (function_name != _scorr):
-                        logger.warning('''config file lists {} for the correction,
+                    if _scorr != "None":
+                        _scorr = _scorr.split(" ")[1]
+                    if function_name != _scorr:
+                        logger.warning(
+                            """config file lists {} for the correction,
                 but supplied value is {}
               To fully replicate the previous run you need to specify the
                 same option/condition using the corr=beans.{} flag on init
-'''.format(function_name, _scorr, function_name))
+""".format(function_name, _scorr, function_name)
+                        )
                 elif option in int_params:
                     setattr(self, option, config.getint(section, option))
-                elif (option == 'continuous') & (config.get(section, option) == 'False'):
+                elif (option == "continuous") & (
+                    config.get(section, option) == "False"
+                ):
                     self.continuous = False
                     self.train_model = punkt_train
                 else:
                     # string options (including "None")
                     _value = config.get(section, option)
-                    if _value == 'None':
+                    if _value == "None":
                         setattr(self, option, None)
-                    elif _value == 'True':
+                    elif _value == "True":
                         setattr(self, option, True)
-                    elif _value == 'False':
+                    elif _value == "False":
                         setattr(self, option, False)
                     else:
                         setattr(self, option, _value)
@@ -1551,8 +1911,9 @@ Initial parameters:
         """
 
         if flux is None:
-            return self.flux_to_mdot(X, dist, xi_p, mass, radius, self.pflux), \
-                self.flux_to_mdot(X, dist, xi_p, mass, radius, self.pfluxe)
+            return self.flux_to_mdot(
+                X, dist, xi_p, mass, radius, self.pflux
+            ), self.flux_to_mdot(X, dist, xi_p, mass, radius, self.pfluxe)
 
         # Johnston et al. 2020: The Eddington-limited accretion rate,
         # scaled independent of composition or NS radius.
@@ -1583,7 +1944,7 @@ Initial parameters:
         the sampler (in the :meth:`Beans.do_run` method).
 
         Calls self.lnprior and self.lnlike; these are pointers to
-	functions that can be modified, and the theta_in is not unpacked
+        functions that can be modified, and the theta_in is not unpacked
         here, so you can add your own combinations to customise the code
 
         :param theta_in: parameter vector, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
@@ -1597,10 +1958,16 @@ Initial parameters:
           (from :meth:`Beans.lnlike`)
         """
 
-        lp = self.lnprior(theta_in)
+        # Checks if type(theta_in) is in correct form for prior functions
+        # Converts it to a dictionary if not
+        if type(theta_in) is not dict:
+            theta_tuple = theta_in
+            theta_in = tuple_to_dict(theta_tuple, self.tuple_order)
+
+        lp = self.lnprior(self, theta_in)
         # Check if the parameters are consistent with the prior, and skip
         # the model run it if not
-        if (not np.isfinite(lp)):
+        if not np.isfinite(lp):
             return -np.inf, -np.inf, None
 
         # Now also returns the model, to accumulate along with the likelihoods
@@ -1609,7 +1976,7 @@ Initial parameters:
 
         like, model = self.lnlike(self, theta_in, x, y, yerr)
 
-        if (not np.isfinite(like)):
+        if not np.isfinite(like):
             return -np.inf, -np.inf, model
 
         # encoding below is so we have a suitable object for including in
@@ -1638,12 +2005,31 @@ Initial parameters:
         # for the default linear interpolation connect the flux
         # measurements by lines
 
-        ls = '-'
-        if self.interp == 'spline':
-            ls = ''
+        ls = "-"
+        if self.interp == "spline":
+            ls = ""
+        # Need to rename incase self.theta is passed to prior to keep input theta static
+        default_theta = self.default_theta
+        if type(self.theta) is not dict:
+            theta = tuple_to_dict(self.theta, self.tuple_order)
+        else:
+            theta = dict(self.theta)
 
-        X, Z, Q_b, dist, xi_b, xi_p, *extra = self.theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra):]
+        for key in default_theta.keys():
+            if key not in theta.keys():
+                theta[key] = default_theta[key]
+
+        X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+            theta["X"],
+            theta["Z"],
+            theta["Q_b"],
+            theta["dist"],
+            theta["xi_b"],
+            theta["xi_p"],
+            theta["M_NS"],
+            theta["R_NS"],
+            theta["f_t"],
+        )
 
         itoff = 1  # time offset for models produced with generate_burst_train
         if (model is None) & show_model:
@@ -1652,10 +2038,10 @@ Initial parameters:
                                           match=(False or not self.continuous),
                                           debug=False)
             if not valid:
-                logger.warning('''the model is not valid. You need to adjust the model
-                    parameters to better suit the data.  ''')
+                logger.warning("""the model is not valid. You need to adjust the model
+                    parameters to better suit the data.  """)
             else:
-                logger.info('plotting model for theta = {}'.format(self.theta))
+                logger.info("plotting model for theta = {}".format(self.theta))
 
             show_model = valid
 
@@ -1664,7 +2050,7 @@ Initial parameters:
             valid = show_model
 
         if show_model & valid & self.train:
-            if (imatch is None) & ('imatch' not in model) & (self.numburstsobs > 0):
+            if (imatch is None) & ("imatch" not in model) & (self.numburstsobs > 0):
                 # ... but it's useful to know if it's possible
                 # (not relevant for punkt_train, or ensemble mode)
 
@@ -1674,8 +2060,8 @@ Initial parameters:
                 if imatch is None:
                     logger.warning("can't match predicted bursts to observations")
 
-            elif 'imatch' in model:
-                imatch = model['imatch']
+            elif "imatch" in model:
+                imatch = model["imatch"]
                 itoff = 0
 
         full_model = False  # Flag to remember whether we're plotting the
@@ -1685,7 +2071,7 @@ Initial parameters:
             full_model = True
             timepred = model["time"]
             if (len(timepred) == 1) | (not valid):
-                logger.error('no/insufficient predicted times to show')
+                logger.error("no/insufficient predicted times to show")
                 show_model = False
             else:
                 ebpred = np.array(model["fluen"])
@@ -1719,7 +2105,7 @@ Initial parameters:
         if mdot and full_model:
             # this is the usual (only?) plot style, showing mdot vs. time,
             # along with the burst model and observation comparison
-            ax1.set_ylabel('Accretion rate (fraction of Eddington)', color=FLUX_COLOUR)
+            ax1.set_ylabel("Accretion rate (fraction of Eddington)", color=FLUX_COLOUR)
             _mdot, _mdot_err = self.flux_to_mdot(X, dist, xi_p, mass, radius)
             if self.train:
                 # show the mdot values
@@ -1732,7 +2118,7 @@ Initial parameters:
                 # show the time of the "reference" burst
                 # ax2.axvline(timepred[self.iref], c='k')
                 if self.numburstsobs > 0:
-                    ax2.axvline(self.bstart[self.ref_ind], c='k', ls='--')
+                    ax2.axvline(self.bstart[self.ref_ind], c="k", ls="--")
                 ax1.set_xlabel("Time (days after MJD {})".format(self.tref))
             else:
                 # show the ensemble comparison, which is much simpler
@@ -1741,7 +2127,10 @@ Initial parameters:
                 ax1.set_xlabel("Epoch (MJD)")
         else:
             # showing here the persistent flux rather than mdot
-            ax1.set_ylabel('{} ({})'.format(PARAM_LATEX['perflx'], UNIT_LATEX['perflx']), color=FLUX_COLOUR)
+            ax1.set_ylabel(
+                "{} ({})".format(PARAM_LATEX["perflx"], UNIT_LATEX["perflx"]),
+                color=FLUX_COLOUR,
+            )
             if self.train:
                 ax1.errorbar(self.tobs, self.pflux, self.pfluxe,
                              marker='.', ls=ls, color=FLUX_COLOUR, label=PARAM_LATEX['perflx'].lower())
@@ -1757,10 +2146,13 @@ Initial parameters:
                              label=PARAM_LATEX['perflx'].lower())
                 ax1.set_xlabel("Epoch (MJD)")
 
-        ax1.tick_params(axis='y', labelcolor=FLUX_COLOUR)
+        ax1.tick_params(axis="y", labelcolor=FLUX_COLOUR)
 
         # Plot the bursts here
-        ax2.set_ylabel("{} ({})".format(PARAM_LATEX['fluen'], UNIT_LATEX['fluen']), color=OBS_COLOUR)
+        ax2.set_ylabel(
+            "{} ({})".format(PARAM_LATEX["fluen"], UNIT_LATEX["fluen"]),
+            color=OBS_COLOUR,
+        )
         if self.train:
             if self.bstart is not None:
                 # Plot the observed bursts, if available
@@ -1771,20 +2163,20 @@ Initial parameters:
                              label='observed bursts')
                 for i in range(self.numburstsobs):
                     if (i not in self.ifluen) & (i != self.ref_ind):
-                        ax2.axvline(self.bstart[i], color=OBS_COLOUR, ls='--')
+                        ax2.axvline(self.bstart[i], color=OBS_COLOUR, ls="--")
 
             if show_model:
                 ax2.scatter(timepred[itoff:], ebpred, marker='*', color=BURSTS_COLOUR, s=100, label='predicted bursts')
                 # we have time but not fluence for the first burst
                 if itoff == 1:
-                    ax2.axvline(timepred[0], color=BURSTS_COLOUR, ls='--')
+                    ax2.axvline(timepred[0], color=BURSTS_COLOUR, ls="--")
                 # and the averaged mdot over the burst interval (predicted)
                 av_mdot = []
                 for i in range(len(timepred) - 1):
                     av_mdot.append(self.flux_to_mdot(X, dist, xi_p, mass, radius,
                                                      self.mean_flux(timepred[i], timepred[i + 1], self)))
                 av_mdot.insert(0, av_mdot[0])
-                ax1.step(timepred, av_mdot, where='pre', color=FLUX_COLOUR)
+                ax1.step(timepred, av_mdot, where="pre", color=FLUX_COLOUR)
 
                 if imatch is not None:
                     # show the burst time comparison
@@ -1807,7 +2199,7 @@ Initial parameters:
             if show_model:
                 ax2.scatter(self.bstart, ebpred, marker='*', color=BURSTS_COLOUR, s=100, label='predicted')
 
-        ax2.tick_params(axis='y', labelcolor=OBS_COLOUR)
+        ax2.tick_params(axis="y", labelcolor=OBS_COLOUR)
 
         if title is not None:
             plt.title(title)
@@ -1849,12 +2241,12 @@ Initial parameters:
         _n = len(full_model['time'])
 
         if _n <= 1:
-            logger.error('no bursts generated by model, adjust your model parameters')
+            logger.error("no bursts generated by model, adjust your model parameters")
             return
 
         if file is None:
             f = sys.stdout
-            _comm = ''
+            _comm = ""
         else:
             f = open(file, 'w')
             print('''# File {}
@@ -1868,8 +2260,18 @@ Initial parameters:
                                       __version__, self.theta), file=f)
             _comm = '# '
 
-        X, Z, Q_b, dist, xi_b, xi_p, *extra = self.theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra):]
+        theta = self.theta
+        X, Z, Q_b, dist, xi_b, xi_p, mass, radius, f_t = (
+            theta["X"],
+            theta["Z"],
+            theta["Q_b"],
+            theta["dist"],
+            theta["xi_b"],
+            theta["xi_p"],
+            theta["M_NS"],
+            theta["R_NS"],
+            theta["f_t"],
+        )
 
         opz = 1. / (np.sqrt(1. - self.gmrc2 * mass / radius))
         print(
@@ -1887,7 +2289,7 @@ Initial parameters:
 
         # assign fluence and alpha errors here, and match string, if
         # we have observed bursts to match to
-        _matched = [''] * _n
+        _matched = [""] * _n
         if self.numburstsobs > 0:
             if self.train:
                 _fluene, _alphae = np.full(_n, np.mean(self.fluene)), np.full(_n, np.mean(self.alphae[1:]))
@@ -1946,7 +2348,7 @@ Initial parameters:
 
         if file is not None:
             f.close()
-            logger.info('Simulated data saved in file {}.'.format(file))
+            logger.info("Simulated data saved in file {}.".format(file))
 
     # -------------------------------------------------------------- #
 
@@ -1957,8 +2359,15 @@ Initial parameters:
 
         assert len(distrange) == 2
 
-        X_0, Z, Q_b, dist, xi_b, xi_p, *extra = self.theta
-        mass, radius, f_t = extra + [self.M_NS, self.R_NS, 1.0][len(extra):]
+        theta = self.theta
+        Z, Q_b, xi_b, xi_p, mass, radius = (
+            theta["Z"],
+            theta["Q_b"],
+            theta["xi_b"],
+            theta["xi_p"],
+            theta["M_NS"],
+            theta["R_NS"],
+        )
 
         # Loop over the distance values
 
@@ -1972,17 +2381,16 @@ Initial parameters:
         result = np.zeros((gridsize, gridsize))
 
         for i, _distance in enumerate(distance):
-
             # For each distance, loop over the h-fraction range
             for j, _X in enumerate(X):
-
                 # initialise result array
                 valid_array = []
 
-                print('Drawing one of {} values for xi_p:'.format(len(xi_p.distribution)))
+                print(
+                    "Drawing one of {} values for xi_p:".format(len(xi_p.distribution))
+                )
                 # For each distance and h-fraction, draw a bunch of inclination values and xi_p's:
                 for _xi_p in xi_p.distribution:
-
                     r1 = _xi_p.value * (_distance / 10) ** 2
                     theta_1 = (_X, Z, Q_b, f_a, f_E, r1, r2, r3, mass, radius)
 
@@ -1997,7 +2405,7 @@ Initial parameters:
 
                     # find the initial range of start times to distribute the bursts over
 
-                    if (test is not None) & (len(test['time']) > 1):
+                    if (test is not None) & (len(test["time"]) > 1):
                         # iref = np.argmin(abs(np.array(test['time'])-self.tref))
                         iref = np.argmin(abs(np.array(test['time'])))
                         intvl = test['time'][iref + 1]
@@ -2063,11 +2471,11 @@ Initial parameters:
         """
 
         if not self.valid:
-            logger.error('beans object is not valid, check parameters')
+            logger.error("beans object is not valid, check parameters")
             return
 
         # sampler attribute passed to do_run overrides the existing value
-        if hasattr(self, 'sampler'):
+        if hasattr(self, "sampler"):
             if sampler is not None:
                 if sampler != self.sampler:
                     logger.warning('sampler={} passed to do_run, overriding Beans attribute {}'.format(
@@ -2075,15 +2483,14 @@ Initial parameters:
             else:
                 sampler = self.sampler
         else:
-            sampler = 'emcee'
+            sampler = "emcee"
 
         if sampler not in ('emcee', 'bilby', 'dynesty'):
             logger.error('sampler {} not yet implemented'.format(sampler))
 
         # store the most recent value of the sampler
         self.sampler = sampler
-        if self.sampler == 'emcee':
-
+        if self.sampler == "emcee":
             # Check here if we've already run the analysis
             if hasattr(self, 'reader'):
                 logger.warning('''re-running the sampler after calling do_analysis can lead
@@ -2098,32 +2505,30 @@ Initial parameters:
                 return
 
         else:
-            if not hasattr(self, 'outdir'):
+            if not hasattr(self, "outdir"):
                 self.outdir = BILBY_OUT
 
-        if (self.sampler == 'emcee') | (self.sampler == 'bilby'):
-
+        if (self.sampler == "emcee") | (self.sampler == "bilby"):
             # check for start parameters and set defaults
 
-            if not hasattr(self, 'nwalkers'):
+            if not hasattr(self, "nwalkers"):
                 self.nwalkers = 200
-            if not hasattr(self, 'nsteps'):
+            if not hasattr(self, "nsteps"):
                 self.nsteps = 100
-            if not hasattr(self, 'stretch_a'):
+            if not hasattr(self, "stretch_a"):
                 self.stretch_a = 2.0
 
-        elif (self.sampler == 'dynesty'):
-
+        elif self.sampler == "dynesty":
             # check for start parameters and set defaults
 
-            if not hasattr(self, 'nlive'):
+            if not hasattr(self, "nlive"):
                 self.nlive = 1000
-            if not hasattr(self, 'dlogz'):
-                self.nlive = 1.
+            if not hasattr(self, "dlogz"):
+                self.nlive = 1.0
             # params are passed via kwargs, so need to make sure they're
             # set here
-            kwargs['nlive'] = self.nlive
-            kwargs['dlogz'] = self.dlogz
+            kwargs["nlive"] = self.nlive
+            kwargs["dlogz"] = self.dlogz
 
         # Check the number of threads here
 
@@ -2148,17 +2553,18 @@ Initial parameters:
         # Testing the various functions. Each of these will display the likelihood value, followed by the model-results "blob"
         logger.info("testing the prior and likelihood functions..")
         print("lnlike:", self.lnlike(self, self.theta, None, self.y, self.yerr))
-        if self.sampler == 'emcee':
-            print("lnprior:", self.lnprior(self.theta))
+        if self.sampler == "emcee":
+            print("lnprior:", self.lnprior(self, self.theta))
             print("lnprob:", self.lnprob(self.theta, None, self.y, self.yerr))
-        print("# ---------------------------------------------------------------------------#")
+        print(
+            "# ---------------------------------------------------------------------------#"
+        )
 
         # for supplied positions, you want to check that they are all
         # valid
         # I think this is only necessary to define for emcee and bilby/emcee
 
-        if 'pos' in kwargs:
-
+        if "pos" in kwargs:
             # now also has the option to read in the positions from a
             # pickle file
 
@@ -2167,7 +2573,7 @@ Initial parameters:
                 new_pos = pickle.load(open(kwargs['pos'], 'rb'))
                 logger.info('... done')
             else:
-                new_pos = kwargs['pos'].copy()
+                new_pos = kwargs["pos"].copy()
 
             if np.shape(new_pos) != (self.nwalkers, self.ndim):
                 logger.error('supplied positions array has wrong dimensions; {} != {}'.format(np.shape(new_pos),
@@ -2212,26 +2618,27 @@ Initial parameters:
             logger.info(
                 "plotting the initial guess.. (you want the predicted bursts to match approximately the observed bursts here)")
             # make plot of observed burst comparison with predicted bursts:
-            self.plot(title='Initial guess of parameters')
-            value = input('Press [RETURN] to continue: ')
+            self.plot(title="Initial guess of parameters")
+            value = input("Press [RETURN] to continue: ")
 
         _start = time.time()
 
-        if sampler == 'emcee':
+        if sampler == "emcee":
             # This is the original MCMC implementation for beansp, which uses vanilla emcee
             #   https://github.com/dfm/emcee
             # run the chains and save the output as a h5 file
             # TODO to simplify the subsequent analysis I think this object should be added to the Beans object
-            result = runemcee(self.nwalkers, self.nsteps,
-                              self.theta, self.lnprob, self.lnprior, None, self.y, self.yerr,
+            theta_tuple = dict_to_tuple(self.theta, self.tuple_order)
+            result = runemcee(self, self.nwalkers, self.nsteps,
+                              theta_tuple, self.lnprob, self.lnprior, None, self.y, self.yerr,
                               self.run_id, self.restart, self.threads, self.stretch_a, **kwargs)
 
-        elif sampler == 'bilby':
+        elif sampler == "bilby":
             # This is (will eventually?) be the native bilby sampler, or perhaps bilby's implementation of emcee,
             # for comparison; see https://bilby-dev.github.io/bilby/api/bilby.core.sampler.emcee.Emcee.html#bilby.core.sampler.emcee.Emcee
             logger.error("'bilby' sampler not yet implemented; might call bilby/emcee, or bilby's native sampler")
 
-        elif sampler == 'dynesty':
+        elif sampler == "dynesty":
             # bilby's implementation of dynesty, see
             #
             result = runbilby(self, sampler=sampler, **kwargs)
@@ -2258,8 +2665,8 @@ Initial parameters:
         :param samples: numpy array with samples, to calculate the
           autocorrelation from
         :param reader: object to get the chains from (if not supplied via
-	  the samples parameter), via the get_chain method. TODO just pass
-          the samples to make this more general
+          the samples parameter), via the get_chain method.
+          TODO: just pass the samples to make this more general
         :param title: title for the figure; set to None for some generic info, or False to skip
         :param savefile: name of file to save as (skip if None)
         :param figsize: size for the figure, (tuple, in inches)
@@ -2348,7 +2755,9 @@ Initial parameters:
             chain = samples[:, :, j].T
             # print(np.shape(sampler))
 
-            N = np.exp(np.linspace(np.log(100), np.log(chain.shape[1]), self.ndim)).astype(int)
+            N = np.exp(
+                np.linspace(np.log(100), np.log(chain.shape[1]), self.ndim)
+            ).astype(int)
             # print(N)
             gw2010 = np.empty(len(N))
             new = np.empty(len(N))
@@ -2367,7 +2776,7 @@ Initial parameters:
         plt.ylabel(r"$\tau$ estimates")  # ,fontsize='xx-large')
 
         if title is not False:
-            plt.title(title, loc='right')
+            plt.title(title, loc="right")
 
         plt.plot(N, np.array(N) / 50.0, "--k")  # label=r"$\tau = N/50$")
         plt.legend(loc='best', ncol=2)  # fontsize='large',bbox_to_anchor=(0.99, 1.02)
@@ -2404,7 +2813,7 @@ Initial parameters:
             return None
 
         has_model = True
-        if not hasattr(self, 'model_pred'):
+        if not hasattr(self, "model_pred"):
             # logger.error ('no model predictions available, run the comparison first')
             # return None
             has_model = False
@@ -2422,36 +2831,48 @@ Initial parameters:
                 return None
 
             elif key is None:
-                key = list(self.model_pred['time_stats'].keys())[0]
-            _sel = np.where(np.array(self.model_pred['partition']) == key)[0]
+                key = list(self.model_pred["time_stats"].keys())[0]
+            _sel = np.where(np.array(self.model_pred["partition"]) == key)[0]
 
             if nsep is not None:
                 logger.warning('nsep parameter ignored when model predictions are available')
         # Now create the table
 
         bursts = Table()
-        bursts['num'] = np.arange(self.numburstsobs) + 1
-        bursts['num'].info.description = 'Burst number'
-        bursts['minbar_id'] = np.full(self.numburstsobs, 9999)  # filler
-        bursts['minbar_id'].info.description = 'MINBAR DR1 ID'
-        bursts['time'] = Time(self.bstart + self.tref, format='mjd')
+        bursts["num"] = np.arange(self.numburstsobs) + 1
+        bursts["num"].info.description = "Burst number"
+        bursts["minbar_id"] = np.full(self.numburstsobs, 9999)  # filler
+        bursts["minbar_id"].info.description = "MINBAR DR1 ID"
+        bursts["time"] = Time(self.bstart + self.tref, format="mjd")
         # we can set this, but it doesn't seem to be written when output
         # as MRT
-        bursts['time'].info.description = 'Burst start time'
-        bursts['bfluen'] = MaskedColumn(self.fluen, mask=self.fluen <= 0.,
-                                        unit=FLUEN_U, description='Integrated burst fluence')
-        bursts['e_bfluen'] = MaskedColumn(self.fluene, mask=self.fluen <= 0.,
-                                          unit=FLUEN_U, description='Error on burst fluence')
+        bursts["time"].info.description = "Burst start time"
+        bursts["bfluen"] = MaskedColumn(
+            self.fluen,
+            mask=self.fluen <= 0.0,
+            unit=FLUEN_U,
+            description="Integrated burst fluence",
+        )
+        bursts["e_bfluen"] = MaskedColumn(
+            self.fluene,
+            mask=self.fluen <= 0.0,
+            unit=FLUEN_U,
+            description="Error on burst fluence",
+        )
         # following list comprehension mask expression is to trap the
         # blanks that come from MINBAR
         # bursts['alpha_obs'] = MaskedColumn(self.alpha, mask=self.alpha <=0.,
-        bursts['alpha_obs'] = MaskedColumn(self.alpha,
-                                           mask=[float(x) <= 0.0 if x != '--' else True for x in self.alpha],
-                                           description='Burst alpha-value')
+        bursts["alpha_obs"] = MaskedColumn(
+            self.alpha,
+            mask=[float(x) <= 0.0 if x != "--" else True for x in self.alpha],
+            description="Burst alpha-value",
+        )
         # bursts['e_alpha_obs'] = MaskedColumn(self.alphae, mask=self.alpha <=0.,
-        bursts['e_alpha_obs'] = MaskedColumn(self.alphae,
-                                             mask=[float(x) <= 0.0 if x != '--' else True for x in self.alpha],
-                                             description='Error on alpha-value')
+        bursts["e_alpha_obs"] = MaskedColumn(
+            self.alphae,
+            mask=[float(x) <= 0.0 if x != "--" else True for x in self.alpha],
+            description="Error on alpha-value",
+        )
 
         if has_model:
             timepred = [x[0] for x in self.model_pred['time_stats'][key]]
@@ -2461,7 +2882,9 @@ Initial parameters:
             # cf. with the comparison option of do_analysis
 
             if self.continuous:
-                imatch = burst_time_match(self.ref_ind, self.bstart, ref_tpred, np.array(timepred))
+                imatch = burst_time_match(
+                    self.ref_ind, self.bstart, ref_tpred, np.array(timepred)
+                )
             else:
                 imatch = burst_time_match(0, self.bstart, 0, np.array(timepred))
 
@@ -2501,7 +2924,8 @@ Initial parameters:
   \hline
         & MINBAR & Start  & $\Delta t$ & & {} & \multicolumn{{2}}{{c}}{{$\\alpha$-value}} \\\\
   Burst & ID     & (MJD)  & (hr)       & $n_{{\rm missed}}$ & {} & Measured & Inferred \\\\
-  \hline '''.format(PARAM_LATEX['fluen'], UNIT_LATEX['fluen']))
+  \hline '''.format(PARAM_LATEX["fluen"], UNIT_LATEX["fluen"])
+            )
 
         # Now loop over the bursts and calculate the derived quantities
         # TODO: implement the printing of the predicted (but not observed) bursts (predicted=True)
@@ -2534,7 +2958,7 @@ Initial parameters:
                 if np.shape(_dt) == ():
                     # scalar _dt, exact recurrence time
                     dt.append(_dt)
-                    e_dt.append(0.)
+                    e_dt.append(0.0)
                     if show:
                         print("{} & [minbar ID] & {} & {:.2f} & {} & {} & {} & {} \\\\".format(
                             bursts['num'][i], bursts['time'][i], dt[-1], bursts['n_missed'][i],
@@ -2558,11 +2982,11 @@ Initial parameters:
             else:
                 # not sure what this case is for (excluded bursts?)
                 # I think first observed burst, where we have no prior event
-                dt.append(0.)
-                e_dt.append(0.)
-                alpha.append(0.)
-                e_alpha.append(0.)
-                E_alpha.append(0.)
+                dt.append(0.0)
+                e_dt.append(0.0)
+                alpha.append(0.0)
+                e_alpha.append(0.0)
+                E_alpha.append(0.0)
                 if show:
                     print("{} & [minbar ID] & {} & \\nodata & {} & \\nodata & \\nodata \\\\".format(
                         bursts['num'][i], bursts['time'][i],
@@ -2610,11 +3034,11 @@ Initial parameters:
             import re
 
             # print ('_rma: '+text)
-            _temp = ':math:`{}`'
-            if text.find('$') >= 0:
+            _temp = ":math:`{}`"
+            if text.find("$") >= 0:
                 # math text of the form '$<latex maths>$'
-                return _temp.format(re.search(r'\$(.*)\$$', text)[1])
-            elif text.find('ensuremath') >= 0:
+                return _temp.format(re.search(r"\$(.*)\$$", text)[1])
+            elif text.find("ensuremath") >= 0:
                 # math text of the form '\ensuremath{<latex maths>}'
                 return _temp.format(re.search("(ensuremath{)(.*)}$", text)[2])
             elif text == "":
@@ -2629,14 +3053,14 @@ Initial parameters:
             logger.error('no samples available, run do_analysis first')
             return
 
-        file = f'{self.run_id}_parameterconstraints_pred.txt'
+        file = f"{self.run_id}_parameterconstraints_pred.txt"
 
         # get prior information, if available
         try:
-            priors = self.lnprior(None, latex=True)
+            priors = self.lnprior(self, None, latex=True)
         except:
             logger.warning("can't get prior string from {}".format(self.lnprior))
-            priors = [''] * len(self.cc_parameters)
+            priors = [""] * len(self.cc_parameters)
 
         latex_header = "Parameter & Units & Prior"
         latex_rows = [" & ".join((PARAM_LATEX[key], UNIT_LATEX[key],
@@ -2655,8 +3079,8 @@ Initial parameters:
             return
 
         # constants:
-        c = const.c.to('cm s-1')
-        G = const.G.to('cm3 g-1 s-2')
+        c = const.c.to("cm s-1")
+        G = const.G.to("cm3 g-1 s-2")
 
         header = '''beansp v{} parameter file
 
@@ -2673,20 +3097,20 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         # save to the text file
 
         n_samples = np.shape(self.samples)[0]
-        if hasattr(self, 'model_pred'):
-            parts = list(set(self.model_pred['partition']))
-            sel = np.array(self.model_pred['partition']) == parts[0]
+        if hasattr(self, "model_pred"):
+            parts = list(set(self.model_pred["partition"]))
+            sel = np.array(self.model_pred["partition"]) == parts[0]
             if len(parts) > 1:
                 # something missing here?
                 pass
         else:
             # select all the samples for the parameter ranges
-            parts = ['all']
+            parts = ["all"]
             sel = np.full(n_samples, True)
 
         # have to duplicate the calculation of redshift and gravity here, as
         # those quantities are not saved to the samples
-        # TODO I think this really should be 7 below, as the (optional) 7 & 8th parameters are mass and radius; but they
+        # TODO: I think this really should be 7 below, as the (optional) 7 & 8th parameters are mass and radius; but they
         #   are always both present, so probably no issue
         if self.ndim >= 8:
             M = np.array(self.samples[:, 6]) * const.M_sun.to('g')  # cgs
@@ -2697,15 +3121,22 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
         with open(file, 'w') as f:
 
+        with open(file, "w") as f:
             # set up all the columns for the first header
             if self.ndim == 6:
-                header = header + ',\ncos i (fuji88)\n'
+                header = header + ",\ncos i (fuji88)\n"
             elif self.ndim == 7:
-                header = header + ',\nNS mass (M_sun), cos i (fuji88)\n'
+                header = header + ",\nNS mass (M_sun), cos i (fuji88)\n"
             elif self.ndim == 8:
-                header = header + ',\nNS mass (M_sun), NS radius (km), cos i (fuji88), gravity (g, 10^14 cm/s^2),\nredshift (1+z)\n'
+                header = (
+                    header
+                    + ",\nNS mass (M_sun), NS radius (km), cos i (fuji88), gravity (g, 10^14 cm/s^2),\nredshift (1+z)\n"
+                )
             else:
-                header = header + ',\nNS mass (M_sun), NS radius (km), cos i (fuji88), gravity (g, 10^14 cm/s^2),\nredshift (1+z), f_t\n'
+                header = (
+                    header
+                    + ",\nNS mass (M_sun), NS radius (km), cos i (fuji88), gravity (g, 10^14 cm/s^2),\nredshift (1+z), f_t\n"
+                )
 
             for i, _part in enumerate(parts):
                 Xpred = get_param_uncert(self.samples[sel, 0])
@@ -2727,21 +3158,31 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
                 # get_param_uncert returns 50th percentile, upper, lower error; so have to reverse
                 # error ordering for stremas
-                latex_rows[0] += ' & {}'.format(strmeas(Xpred[0], Xpred[2], Xpred[1]))
+                latex_rows[0] += " & {}".format(strmeas(Xpred[0], Xpred[2], Xpred[1]))
                 rst_rows[0].append(_rma(strmeas(Xpred[0], Xpred[2], Xpred[1])))
-                latex_rows[1] += ' & {}'.format(strmeas(Zpred[0], Zpred[2], Zpred[1]))
+                latex_rows[1] += " & {}".format(strmeas(Zpred[0], Zpred[2], Zpred[1]))
                 rst_rows[1].append(_rma(strmeas(Zpred[0], Zpred[2], Zpred[1])))
-                latex_rows[2] += ' & {}'.format(strmeas(basepred[0], basepred[2], basepred[1]))
+                latex_rows[2] += " & {}".format(
+                    strmeas(basepred[0], basepred[2], basepred[1])
+                )
                 rst_rows[2].append(_rma(strmeas(basepred[0], basepred[2], basepred[1])))
-                latex_rows[3] += ' & {}'.format(strmeas(dpred[0], dpred[2], dpred[1]))
+                latex_rows[3] += " & {}".format(strmeas(dpred[0], dpred[2], dpred[1]))
                 rst_rows[3].append(_rma(strmeas(dpred[0], dpred[2], dpred[1])))
-                latex_rows[4] += ' & {}'.format(strmeas(xibpred[0], xibpred[2], xibpred[1]))
+                latex_rows[4] += " & {}".format(
+                    strmeas(xibpred[0], xibpred[2], xibpred[1])
+                )
                 rst_rows[4].append(_rma(strmeas(xibpred[0], xibpred[2], xibpred[1])))
-                latex_rows[5] += ' & {}'.format(strmeas(xippred[0], xippred[2], xippred[1]))
+                latex_rows[5] += " & {}".format(
+                    strmeas(xippred[0], xippred[2], xippred[1])
+                )
                 rst_rows[5].append(_rma(strmeas(xippred[0], xippred[2], xippred[1])))
 
-                latex_rows[self.ndim] += ' & {}'.format(strmeas(cosipred[0], cosipred[2], cosipred[1]))
-                rst_rows[self.ndim].append(_rma(strmeas(cosipred[0], cosipred[2], cosipred[1])))
+                latex_rows[self.ndim] += " & {}".format(
+                    strmeas(cosipred[0], cosipred[2], cosipred[1])
+                )
+                rst_rows[self.ndim].append(
+                    _rma(strmeas(cosipred[0], cosipred[2], cosipred[1]))
+                )
 
                 if self.ndim >= 7:
                     masspred = get_param_uncert(self.samples[sel, 6])
@@ -2875,22 +3316,26 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         """
 
         if not self.valid:
-            logger.warning('beans object is not valid, check parameters and interpret results with caution!')
+            logger.warning(
+                "beans object is not valid, check parameters and interpret results with caution!"
+            )
 
         # constants:
-        c = const.c.to('cm s-1')
-        G = const.G.to('cm3 g-1 s-2')
+        c = const.c.to("cm s-1")
+        G = const.G.to("cm3 g-1 s-2")
 
         # possible you might want to set specific font sizes for different
         # layout options
         # would also like to ensure square figures for the corner plots,
         # but the settings below will apply to any figures you're
         # displaying with this call to do_analysis
-        if layout not in ('page', 'column', None):
+        if layout not in ("page", "column", None):
             logger.error("layout option '{}' unknown, ignored".format(layout))
         elif (layout is not None) & (figsize is not None):
-            logger.warning("'{}' layout option ignored with supplied figsize".format(layout))
-        if layout == 'column':
+            logger.warning(
+                "'{}' layout option ignored with supplied figsize".format(layout)
+            )
+        if layout == "column":
             figsize = figsize or FIGSIZE_COLUMN
         figsize = figsize or FIGSIZE_PAGE
 
@@ -2903,8 +3348,11 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         # set the default title (copied from plot_autocor)
 
         if title is not False:
-            title = 'beansp v{} run {}'.format(
-                self.version, self.run_id) if title is None else title
+            title = (
+                "beansp v{} run {}".format(self.version, self.run_id)
+                if title is None
+                else title
+            )
 
         # list of available analyses
 
@@ -2927,7 +3375,9 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             options = [options]
 
         if (type(savefig) is str) & (len(options) > 1):
-            logger.error('if specifying filename, choose only one analysis option to avoid ambiguity')
+            logger.error(
+                "if specifying filename, choose only one analysis option to avoid ambiguity"
+            )
             return
 
         # check the chosen option is one of those implemented
@@ -2951,8 +3401,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             logger.error('chains are not available for dynesty runs')
             return
 
-        if not hasattr(self, 'reader'):
-
+        if not hasattr(self, "reader"):
             # if you haven't already done so, read in the walker data
 
             logger.info("Reading in samples...")  # to calculate autocorrelation time...")
@@ -3020,7 +3469,6 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 logger.error("can't modify burnin for archived run, continuing with {} samples".format(
                     np.shape(self.samples)[0]))
             else:
-
                 # print ("Reading in flattened samples to show posteriors...")
                 # samples = self.reader.get_chain(flat=True, discard=burnin)
                 if self.result is not None:
@@ -3036,20 +3484,48 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 # now we just keep the plot labels as cc_parameters, and refer back to
                 # PARAM_LATEX
 
-                self.cc_parameters = list(PARAM_LATEX.keys())[:self.ndim]
+                # self.cc_parameters = list(PARAM_LATEX.keys())[: self.ndim]
+                self.cc_parameters = list(self.tuple_order)
 
                 # we also need to add any additional parameters
                 # this estimate of cos i comes from inverting eq. 5 of Fujimoto et al. (1988)
+                # Requires xi_b and xi_p
 
-                cosi = 0.5 / (2 * (self.samples[:, 5] / self.samples[:, 4]) - 1)
+                if ("xi_b" in self.tuple_order) & ("xi_p" in self.tuple_order):
+                    xi_b_index = self.tuple_order.index("xi_b")
+                    xi_p_index = self.tuple_order.index("xi_p")
+                    cosi = 0.5 / (
+                        2 * (self.samples[:, xi_p_index] / self.samples[:, xi_b_index])
+                        - 1
+                    )
+                elif ("xi_b" not in self.tuple_order) & ("xi_p" in self.tuple_order):
+                    xi_b = self.default_theta["xi_b"]
+                    xi_p_index = self.tuple_order.index("xi_p")
+                    cosi = 0.5 / (2 * (self.samples[:, xi_p_index] / xi_b) - 1)
+                elif ("xi_b" in self.tuple_order) & ("xi_p" not in self.tuple_order):
+                    xi_b_index = self.tuple_order.index("xi_b")
+                    xi_p = self.default_theta["xi_p"]
+                    cosi = 0.5 / (2 * (xi_p / self.samples[:, xi_b_index]) - 1)
+                else:
+                    xi_b = self.default_theta["xi_b"]
+                    xi_p = self.default_theta["xi_p"]
+                    cosi = 0.5 / (2 * (xi_p / xi_b) - 1)
+
+                # cosi = 0.5 / (2 * (self.samples[:, ] / self.samples[:, 4]) - 1)
                 _samples = np.column_stack((self.samples, cosi))
-                self.cc_parameters += ['cosi']
+                self.cc_parameters += ["cosi"]
 
-                if self.ndim >= 7:
-                    mass = self.samples[:, 6]
-                    # masspred = get_param_uncert(mass)
-                if self.ndim >= 8:
-                    radius = self.samples[:, 7]
+                if "M_NS" in self.tuple_order:
+                    mass = self.samples[:, self.tuple_order.index("M_NS")]
+                else:
+                    mass = self.default_theta["M_NS"]
+                # if self.ndim >= 7:
+                #     mass = self.samples[:, 6]
+                # masspred = get_param_uncert(mass)
+                if "R_NS" in self.tuple_order:
+                    radius = self.samples[:, self.tuple_order.index("R_NS")]
+                    # if self.ndim >= 8:
+                    #     radius = self.samples[:, 7]
                     # radiuspred = get_param_uncert(radius)
 
                     # calculate redshift and gravity from mass and radius:
@@ -3085,34 +3561,42 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 self.cc_nchain = 1  # initially
 
                 # common truths/title settings for all corner plots
-                # TODO need to trigger an update when new truths added (not
+                # TODO: need to trigger an update when new truths added (not
                 # just a different burnin)
 
         if truths != self.truths:
-
             if truths is None:
                 truths = list(self.theta)
-            if (truths != False):
-                if (len(truths) < self.ndim):
-                    logger.error('length of truths array < number of parameters, ignoring')
-                elif (len(truths) >= self.ndim):
+            if truths != False:
+                if len(truths) < self.ndim:
+                    logger.error(
+                        "length of truths array < number of parameters, ignoring"
+                    )
+                elif len(truths) >= self.ndim:
                     if len(truths) > self.ndim:
-                        logger.error('length of truths array > number of parameters, extras will be ignored')
+                        logger.error(
+                            "length of truths array > number of parameters, extras will be ignored"
+                        )
 
-                    self.cc.add_truth(Truth(location={
-                        PARAM_LATEX[self.cc_parameters[i]]: truths[i] for i in range(self.ndim)}))
+                    self.cc.add_truth(
+                        Truth(
+                            location={
+                                PARAM_LATEX[self.cc_parameters[i]]: truths[i]
+                                for i in range(self.ndim)
+                            }
+                        )
+                    )
             self.truths = truths
 
         # ---------------------------------------------------------------------#
-        if 'last' in options:
-
+        if "last" in options:
             # show likelihood contributions for last step
-            # TODO could also use the reader.get_last_sample method, at
+            # TODO: could also use the reader.get_last_sample method, at
             # least for p_tot, but this won't give you the likelihood
             # contributions. It does include as the 4th element the prior
             # and model realisations (blobs) though
 
-            logger.info('calculating probabilities for last walker step...')
+            logger.info("calculating probabilities for last walker step...")
 
             probs = pd.DataFrame(columns=['p_tot', 'prior', 'p_time', 'p_fluen', 'p_alpha', 'p_pflux'],
                                  index=np.arange(self.nwalkers))
@@ -3125,16 +3609,16 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
                 if model is None:
                     # The model will not always be valid
-                    p_time, p_fluen, p_alpha, p_pflux = 0., 0., 0., 0.
+                    p_time, p_fluen, p_alpha, p_pflux = 0.0, 0.0, 0.0, 0.0
                 else:
                     # make sure we've summed everything; while we're
                     # checking _summed is an array, but otherwise a boolean
                     if not _summed:
-                        _summed = np.full(len(model['cpts']), False)
+                        _summed = np.full(len(model["cpts"]), False)
                     # we already multiply by -0.5 in the likelihood
                     # expression
                     _icpts = self.numburstsobs
-                    p_time = np.sum(model['cpts'][:_icpts])
+                    p_time = np.sum(model["cpts"][:_icpts])
                     if not np.all(_summed):
                         _summed[:_icpts] = True
                     if self.cmpr_fluen:
@@ -3161,7 +3645,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 probs.loc[_i] = [ptot, pprior, p_time, p_fluen, p_alpha, p_pflux]
 
             self.probs = probs
-            logger.info('... done. Likelihoods and breakdown stored in probs attribute')
+            logger.info("... done. Likelihoods and breakdown stored in probs attribute")
 
         # ---------------------------------------------------------------------#
         # PLOTS
@@ -3177,16 +3661,27 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         # sampler = emcee.EnsembleSampler(self.nwalkers, self.ndim, self.lnprob, args=(self.x, self.y, self.yerr), backend=reader)
 
         # ---------------------------------------------------------------------#
-        if 'chain' in options:
-
-            if (self.from_archive) & (not hasattr(self, 'result')):
-                logger.error("can't plot chains for archived Beans object, missing full sample history")
+        if "chain" in options:
+            if (self.from_archive) & (not hasattr(self, "result")):
+                logger.error(
+                    "can't plot chains for archived Beans object, missing full sample history"
+                )
             else:
-
                 # plot the chains:
 
                 logger.info("plotting the chains...")
-                labels = ["$X$", "$Z$", "$Q_b$", "$d$", "$\\xi_b$", "$\\xi_p$", "$M$", "$R$", "$f_t$"]
+                # labels = [
+                #     "$X$",
+                #     "$Z$",
+                #     "$Q_b$",
+                #     "$d$",
+                #     "$\\xi_b$",
+                #     "$\\xi_p$",
+                #     "$M$",
+                #     "$R$",
+                #     "$f_t$",
+                # ]
+                labels = self.tuple_order
                 # plt.clf()
                 fig, axes = plt.subplots(self.ndim, 1, sharex=True, figsize=figsize)
 
@@ -3200,7 +3695,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
                 axes[self.ndim - 1].set_xlabel("step number")
                 if title is not False:
-                    axes[0].set_title(title, loc='right')
+                    axes[0].set_title(title, loc="right")
                 plt.tight_layout(h_pad=0.0)
 
                 if savefig:
@@ -3220,14 +3715,13 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         # to the title
 
         if title is not False:
-            title += ' last {}/{}'.format(
-                self.nsteps_completed - self.samples_burnin,
-                self.nsteps_completed)
+            title += " last {}/{}".format(
+                self.nsteps_completed - self.samples_burnin, self.nsteps_completed
+            )
 
         # ---------------------------------------------------------------------#
 
-        if 'posteriors' in options:
-
+        if "posteriors" in options:
             # make plot of posterior distributions of your parameters:
             # (using the already-created ChainConsumer object)
 
@@ -3239,7 +3733,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             # truth=truths, legend=title, display=False)
 
             if (self.cc_nchain == 1) & (title is not False):
-                fig.suptitle(title, x=0.98, ha='right')
+                fig.suptitle(title, x=0.98, ha="right")
 
             if savefig:
                 # save the figure
@@ -3252,13 +3746,12 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             if show:
                 fig.show()
             else:
-                logger.warning('skipping plot display')
+                logger.warning("skipping plot display")
 
         # ---------------------------------------------------------------------#
-        if ('mrcorner' in options) & (self.ndim < 8):
-            logger.error('can''t show M-R posteriors as one or both of M & R are fixed')
-        elif 'mrcorner' in options:
-
+        if ("mrcorner" in options) and (("M_NS" not in self.theta) or ("R_NS" not in self.theta)):
+            logger.error("cant show M-R posteriors as one or both of M & R are fixed")
+        elif (("mrcorner" in options) and ("M_NS" in self.theta) and ("R_NS" in self.theta)):
             # mrgr = np.column_stack((mass, radius, gravity, redshift))
 
             # plot with chainconsumer:
@@ -3270,7 +3763,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             # truth=truths, legend=title, display=False)
 
             if (self.cc_nchain == 1) & (title is not False):
-                fig.suptitle(title, x=0.98, ha='right')
+                fig.suptitle(title, x=0.98, ha="right")
 
             if savefig:
                 # save the figure
@@ -3283,11 +3776,10 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             if show:
                 fig.show()
             else:
-                logger.warning('skipping plot display')
+                logger.warning("skipping plot display")
 
         # ---------------------------------------------------------------------#
-        if 'fig6' in options:
-
+        if "fig6" in options:
             # fig6data = np.column_stack((xip, xib, distance, base, Z, X))
             # fig6data = np.column_stack((X, Z, base, distance, xib, xip))
 
@@ -3298,12 +3790,17 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             # cc.add_chain(fig6data, parameters=["X", "$Z$", "$Q_b$ (MeV)",
             #     "$d$ (kpc)", "$\\xi_b$", "$\\xi_p$"])\
             fig = self.cc.plotter.plot(
-                columns=[PARAM_LATEX[x] for x in ['X', 'Z', 'Q_b', 'd', 'xi_b', 'xi_p']],
-                figsize=(max(figsize), max(figsize)))
+                columns=[
+                    PARAM_LATEX[x]
+                    for x in self.tuple_order
+                    if x in ["X", "Z", "Q_b", "dist", "xi_b", "xi_p"]
+                ],
+                figsize=(max(figsize), max(figsize)),
+            )
             # truth=truths, legend=title, display=False)
 
             if (self.cc_nchain == 1) & (title is not False):
-                fig.suptitle(title, x=0.98, ha='right')
+                fig.suptitle(title, x=0.98, ha="right")
 
             if savefig:
                 # save the figure
@@ -3316,13 +3813,12 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             if show:
                 fig.show()
             else:
-                logger.warning('skipping plot display')
+                logger.warning("skipping plot display")
 
         # ---------------------------------------------------------------------#
-        if ('converge' in options):
-
+        if "converge" in options:
             # do the summary plot, comparing the two halves of the burnin
-            # TODO convert the statements below to the new syntax for ChainConsumer
+            # TODO: convert the statements below to the new syntax for ChainConsumer
 
             _cc = ChainConsumer()
             _n = int(np.shape(self.samples)[0] / 2)
@@ -3347,16 +3843,16 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             if show:
                 fig.show()
             else:
-                logger.warning('skipping plot display')
+                logger.warning("skipping plot display")
 
         # ---------------------------------------------------------------------#
-        if ('comparison' in options) & ((self.models_burnin != burnin) | (part is not None)):
-
+        if ("comparison" in options) & (
+            (self.models_burnin != burnin) | (part is not None)
+        ):
             if self.from_archive:
                 logger.error("can't modify model predictions for archived run, continuing with {} samples".format(
                     np.shape(self.samples)[0]))
             else:
-
                 # and finally read in the model realisations
                 # This loop can take a LOOOOOONG time for long runs
 
@@ -3382,7 +3878,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 # This approach is not perfect, as some solutions with different
                 # numbers of bursts have the same imatch, so are effectively
                 # equivalent;
-                # TODO should combine the matching section in the plot segment
+                # TODO: should combine the matching section in the plot segment
                 # with this analysis, along with checks to combine solutions
                 # with different burst numbers but the same imatch
 
@@ -3394,7 +3890,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 #     else 'loX-37' if ((_n == 37) & (self.samples[i,0] < 0.3))
                 #     else 'hiX' #if (self.samples[i,0] > 0.3)
                 #     for i, _n in enumerate(numbursts_pred)]
-                if (part is None):  # & (len(set(numbursts_pred)) > 1):
+                if part is None:  # & (len(set(numbursts_pred)) > 1):
                     part = numbursts_pred
 
                 # to get the parameter middle values and uncertainty use the
@@ -3407,26 +3903,50 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 # predcted fluences and alphas, for comparison with the observations
                 # this calculation replicates what's in runmodel
 
-                # TODO avoid repeating conversion to observed quantities by storing them in the model
+                # TODO: avoid repeating conversion to observed quantities by storing them in the model
                 # this fails with inhomogeneous arrays; need to do something
                 # a bit more complicated
                 # fpred = (np.array(e_b).T*self.fluen_fac/np.array(xib)/np.array(distance)**2).T
-                _fpred = [list(np.array(_e_b) * self.fluen_fac / self.samples[_i, 4] / self.samples[_i, 3] ** 2) for
-                          _i, _e_b in enumerate(e_b)]
+                _fpred = []
+
+                for _i, _e_b in enumerate(e_b):
+                    if "dist" in self.tuple_order:
+                        dist = self.samples[_i, self.tuple_order.index("dist")]
+                    else:
+                        dist = self.default_theta["dist"]
+
+                    if "xi_b" in self.tuple_order:
+                        xi_b = self.samples[_i, self.tuple_order.index("xi_b")]
+                    else:
+                        xi_b = self.default_theta["xi_b"]
+
+                    _fpred.append(
+                        list(np.array(_e_b) * self.fluen_fac / xi_b / dist**2)
+                    )
                 _fpred_stats = get_param_uncert_part(_fpred, partition=part)
 
                 # the factor of xi_b/xi_p was omitted prior to v2.68.0
-                _alpha_obs = [list(np.array(_alpha) * self.samples[_i, 4] / self.samples[_i, 5]) for _i, _alpha in
-                              enumerate(alpha)]
+
+                _alpha_obs = []
+                for _i, _alpha in enumerate(alpha):
+                    if "xi_b" in self.tuple_order:
+                        xi_b = self.samples[_i, self.tuple_order.index("xi_b")]
+                    else:
+                        xi_b = self.default_theta["xi_b"]
+                    if "xi_p" in self.tuple_order:
+                        xi_p = self.samples[_i, self.tuple_order.index("xi_p")]
+                    else:
+                        xi_p = self.default_theta["xi_p"]
+
+                    _alpha_obs.append(list(np.array(_alpha) * xi_b / xi_p))
+
                 _alpha_stats = get_param_uncert_part(_alpha_obs, partition=part)
 
                 # store these parameters and flag it so we don't need to
                 # calculate them again (unless burnin changes)
-
-                # part_stats = None
-                # if part is not None:
-                #     part_stats = {x: len(np.where(np.array(part) == x)[0]) for x in set(part)}
-                part_stats = {x: len(np.where(np.array(part) == x)[0]) for x in times.keys()}
+                part_stats = {
+                    x: len(np.where(np.array(part) == x)[0]) for x in times.keys()
+                }
                 # fixed the nomenclature here to be clear these are
                 # observation-equivalent parameters
                 self.model_pred = {'mdot': mdot,
@@ -3475,8 +3995,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                     logger.info('updated chain object with {} model classes'.format(self.cc_nchain))
 
         # ---------------------------------------------------------------------#
-        if 'fig8' in options:
-
+        if "fig8" in options:
             # here we plot the distribution of anisotropy parameters,
             # along with models from concord (if it's available)
 
@@ -3485,7 +4004,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             counts, ybins, xbins, image = plt.hist2d(self.samples[:, 5],
                                                      self.samples[:, 4], bins=50, norm=LogNorm(), cmap='OrRd')
 
-            xi_p_model2 = np.arange(0.01, 10., 0.01)
+            xi_p_model2 = np.arange(0.01, 10.0, 0.01)
             xi_b_model2 = np.empty(len(xi_p_model2))
 
             for i in range(0, len(xi_p_model2)):
@@ -3503,13 +4022,12 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                                'he16_d': (r'model D', (0, (1, 5)))}
 
                 for model in he16_models.keys():
-
                     _model = self.cd.diskmodel.load_he16(model)
 
-                    model_theta = _model['col1']
-                    model_xid = _model['col2']
-                    model_xir = _model['col3']
-                    model_xip1 = _model['col4']
+                    model_theta = _model["col1"]
+                    model_xid = _model["col2"]
+                    model_xir = _model["col3"]
+                    model_xip1 = _model["col4"]
                     model_xib1 = model_xid + model_xir
 
                     model_xib = 1. / model_xib1
@@ -3538,12 +4056,12 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             # plt.axis([0.,2.1,0.,2.1])
             plt.axis([0., max(np.append(self.samples[:, 5], 2.1)), 0., 2.0])
 
-            # TODO check these commands for consistency with the other plots
+            # TODO: check these commands for consistency with the other plots
             # plt.xticks(fontsize=12)
             # plt.yticks(fontsize=12)
 
             if (self.cc_nchain == 1) & (title is not False):
-                plt.suptitle(title, x=0.98, ha='right')
+                plt.suptitle(title, x=0.98, ha="right")
 
             if savefig:
                 savefile = savefig if type(savefig) is str else '{}_xipvsxib_models_contourlines.pdf'.format(
@@ -3556,17 +4074,16 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             if show:
                 plt.show()
             else:
-                logger.warning('skipping plot display')
+                logger.warning("skipping plot display")
 
         # ---------------------------------------------------------------------#
-        if 'comparison' in options:
-
+        if "comparison" in options:
             # make plot of observed burst comparison with predicted bursts:
 
             # plt.scatter(self.bstart, self.fluen, color = 'black', marker = '.', label='Observed', s =200)
-            times = self.model_pred['time_stats']
-            ebs = self.model_pred['fluen_stats']
-            alphas = self.model_pred['alpha_obs_stats']
+            times = self.model_pred["time_stats"]
+            ebs = self.model_pred["fluen_stats"]
+            alphas = self.model_pred["alpha_obs_stats"]
 
             if self.train:
                 # 2-panel plot like in plot
@@ -3592,7 +4109,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 axs['time'].label_outer()  # only want labels on the residual x-axis, not both
                 ax1 = axs['time']  # label for the title etc.
                 # indicate by the background colour if the data is present but not used
-                if (_has_pflux):
+                if _has_pflux:
                     # want about 10 bins covering the whole range of peak fluxes
                     # but need to tailor this on the range of Eddington
                     # fluxes, to avoid the problem of a very narrow
@@ -3606,9 +4123,9 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                                                       - min(_F_Edd)) / 10. + 0.5)
 
                     if not self.cmpr_pflux:
-                        axs['pflux'].set_facecolor('lightgrey')
+                        axs["pflux"].set_facecolor("lightgrey")
                 if (_has_alpha) & (not self.cmpr_alpha):
-                    axs['alpha'].set_facecolor('lightgrey')
+                    axs["alpha"].set_facecolor("lightgrey")
 
                 if self.gti_checking:
                     # plot satellite gtis, on both the time and residual panels
@@ -3619,12 +4136,15 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                     axs['resid'].axvspan(self.st[0], self.et[0], facecolor='0.5', alpha=0.2)
 
                 # loop over all the different solutions
-                _label = 'matched'
+                _label = "matched"
                 for i, numburstssim in enumerate(times.keys()):
-
-                    if self.model_pred['part_stats'][numburstssim] <= MIN_SAMPLES_PLOT:
-                        logger.info('skipping model predictions for n={}, too few samples ({})'.format(
-                            numburstssim, self.model_pred['part_stats'][numburstssim]))
+                    if self.model_pred["part_stats"][numburstssim] <= MIN_SAMPLES_PLOT:
+                        logger.info(
+                            "skipping model predictions for n={}, too few samples ({})".format(
+                                numburstssim,
+                                self.model_pred["part_stats"][numburstssim],
+                            )
+                        )
 
                     else:
                         # populates both the main and residuals panel for each solution
@@ -3647,10 +4167,13 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                             imatch = burst_time_match(self.ref_ind, self.bstart,
                                                       ref_tpred, np.array(timepred))
                             # we don't have a fluence for the first burst, so just show the time
-                            axs['time'].axvline(timepred[0], color='C{}'.format(i), ls='--')
+                            axs["time"].axvline(
+                                timepred[0], color="C{}".format(i), ls="--"
+                            )
                         else:
-                            imatch = burst_time_match(0, self.bstart,
-                                                      0, np.array(timepred))
+                            imatch = burst_time_match(
+                                0, self.bstart, 0, np.array(timepred)
+                            )
 
                         # Here we define imatchm1, which is an exact copy of imatch for punkt_train results
                         # (i.e. where itoff = 0). This array should replace imatch below when indexing
@@ -3723,7 +4246,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
                 if _has_pflux:
                     # plot the peak flux values and compare against the Eddington fluxes
-                    if (len(self.pre) > 0):
+                    if len(self.pre) > 0:
                         # trying to match the marker='.', ms=13 from the main panel
                         axs['pflux'].errorbar(_bnum[self.pre], self.bpflux[self.pre],
                                               yerr=self.bpfluxe[self.pre], linestyle='', color=OBS_COLOUR,
@@ -3740,26 +4263,36 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 # non-redundant option for missing fluence values
                 for i in range(self.numburstsobs):
                     if (i not in self.ifluen) & (i != self.ref_ind):
-                        axs['time'].axvline(self.bstart[i], color=OBS_COLOUR, ls='--')
+                        axs["time"].axvline(self.bstart[i], color=OBS_COLOUR, ls="--")
 
                 if self.continuous:
                     # only show reference burst for continuous runs
-                    axs['time'].axvline(self.bstart[self.ref_ind], c='k', ls='--')
+                    axs["time"].axvline(self.bstart[self.ref_ind], c="k", ls="--")
 
-                axs['time'].set_ylabel("{}\n({})".format(PARAM_LATEX['fluen'], UNIT_LATEX['fluen']))
+                axs["time"].set_ylabel(
+                    "{}\n({})".format(PARAM_LATEX["fluen"], UNIT_LATEX["fluen"])
+                )
 
-                axs['resid'].axhline(0.0, color=OBS_COLOUR, ls='--')
-                axs['resid'].set_ylabel('Time offset\n(hr)')
-                axs['resid'].set_xlabel("Time (days after MJD {})".format(self.tref))
+                axs["resid"].axhline(0.0, color=OBS_COLOUR, ls="--")
+                axs["resid"].set_ylabel("Time offset\n(hr)")
+                axs["resid"].set_xlabel("Time (days after MJD {})".format(self.tref))
 
                 if _has_alpha:
-                    _ident = min(self.alpha[1:][self.ifluen[1:] - 1] - self.alphae[1:][self.ifluen[1:] - 1]), \
-                        max(self.alpha[1:][self.ifluen[1:] - 1] + self.alphae[1:][self.ifluen[1:] - 1])
-                    axs['alpha'].plot(_ident, _ident, 'k--')
-                    axs['alpha'].set_xlabel(r'Observed $\alpha$')
-                    axs['alpha'].set_ylabel(r'Predicted $\alpha$')
+                    _ident = (
+                        min(
+                            self.alpha[1:][self.ifluen[1:] - 1]
+                            - self.alphae[1:][self.ifluen[1:] - 1]
+                        ),
+                        max(
+                            self.alpha[1:][self.ifluen[1:] - 1]
+                            + self.alphae[1:][self.ifluen[1:] - 1]
+                        ),
+                    )
+                    axs["alpha"].plot(_ident, _ident, "k--")
+                    axs["alpha"].set_xlabel(r"Observed $\alpha$")
+                    axs["alpha"].set_ylabel(r"Predicted $\alpha$")
 
-                axs['time'].legend(loc=2)
+                axs["time"].legend(loc=2)
 
             else:
                 # different style plot for the ensemble mode; the bstart
@@ -3767,11 +4300,12 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 # to plot vs. recurrence time
 
                 # if self.cmpr_alpha:
-                if (max(self.alpha) > 0.) & (self.model_name != 'grid_interp'):
+                if (max(self.alpha) > 0.0) & (self.model_name != "grid_interp"):
                     # always show the alpha comparison, if we have some
                     # measurements, even if we're not using it in the
                     # likelihood, except for grid_interp, which doesn't provide alphas
-                    fig, axs = plt.subplot_mosaic("""
+                    fig, axs = plt.subplot_mosaic(
+                        """
                                                   AA
                                                   BC
                                                   """,
@@ -3784,7 +4318,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 ax1.errorbar(self.tdel, self.fluen, xerr=self.tdele, yerr=self.fluene,
                              color=OBS_COLOUR, linestyle='', marker='.', ms=DOT_SIZE, label='observed')
                 if not self.cmpr_fluen:
-                    axs['B'].set_facecolor('lightgrey')
+                    axs["B"].set_facecolor("lightgrey")
 
                 for i, tkey in enumerate(times.keys()):
                     timepred = [x[0] for x in times[tkey]]
@@ -3794,28 +4328,48 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                     ebpred_errup = [x[1] for x in ebs[tkey]]
                     ebpred_errlow = [x[2] for x in ebs[tkey]]
 
-                    ax1.errorbar(timepred, ebpred,
-                                 yerr=[ebpred_errlow, ebpred_errup],
-                                 xerr=[timepred_errup, timepred_errlow], linestyle='',
-                                 # color=bursts_colour
-                                 marker='*', ms=STAR_SIZE, color='C{}'.format(i),
-                                 label='predicted ({})'.format(tkey))
+                    ax1.errorbar(
+                        timepred,
+                        ebpred,
+                        yerr=[ebpred_errlow, ebpred_errup],
+                        xerr=[timepred_errup, timepred_errlow],
+                        linestyle="",
+                        # color=bursts_colour
+                        marker="*",
+                        ms=STAR_SIZE,
+                        color="C{}".format(i),
+                        label="predicted ({})".format(tkey),
+                    )
 
-                    if max(self.alpha) > 0.:
+                    if max(self.alpha) > 0.0:
                         # do the secondary plots, while we have the data
                         if not self.cmpr_alpha:
-                            axs['C'].set_facecolor('lightgrey')
+                            axs["C"].set_facecolor("lightgrey")
 
-                        axs['B'].errorbar(self.fluen, ebpred,
-                                          xerr=self.fluene, yerr=[ebpred_errlow, ebpred_errup],
-                                          marker='*', ms=STAR_SIZE, linestyle='', color='C{}'.format(i))
+                        axs["B"].errorbar(
+                            self.fluen,
+                            ebpred,
+                            xerr=self.fluene,
+                            yerr=[ebpred_errlow, ebpred_errup],
+                            marker="*",
+                            ms=STAR_SIZE,
+                            linestyle="",
+                            color="C{}".format(i),
+                        )
 
                         alpred = [x[0] for x in alphas[tkey]]
                         alpred_errup = [x[1] for x in alphas[tkey]]
                         alpred_errlow = [x[2] for x in alphas[tkey]]
-                        axs['C'].errorbar(self.alpha, alpred,
-                                          xerr=self.alphae, yerr=[alpred_errlow, alpred_errup],
-                                          marker='*', ms=STAR_SIZE, linestyle='', color='C{}'.format(i))
+                        axs["C"].errorbar(
+                            self.alpha,
+                            alpred,
+                            xerr=self.alphae,
+                            yerr=[alpred_errlow, alpred_errup],
+                            marker="*",
+                            ms=STAR_SIZE,
+                            linestyle="",
+                            color="C{}".format(i),
+                        )
 
                     # print some information about this set of analyses
                     # times are already in hours (in contrast to the train
@@ -3829,10 +4383,12 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
                 ax1.set_xlabel("Recurrence time (hr)")
 
-                ax1.set_ylabel("{}\n({})".format(PARAM_LATEX['fluen'], UNIT_LATEX['fluen']))
+                ax1.set_ylabel(
+                    "{}\n({})".format(PARAM_LATEX["fluen"], UNIT_LATEX["fluen"])
+                )
                 ax1.legend(loc=2)
 
-                if max(self.alpha) > 0.:
+                if max(self.alpha) > 0.0:
                     # finish off the extra panels if we're also plotting alpha
                     axs['B'].set_xlabel('Observed fluence')
                     axs['B'].set_ylabel('Predicted fluence')
@@ -3844,7 +4400,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                     axs['C'].plot(_ident, _ident, 'k--')
 
             if title:
-                ax1.set_title(title, loc='right')
+                ax1.set_title(title, loc="right")
                 # fig.tight_layout()  # otherwise the main panel x-label is clipped
 
             if savefig:
@@ -3860,56 +4416,56 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 logger.warning('skipping plot display')
 
     def autocor(self, **kwargs):
-        '''
+        """
         Shortcut for do_analysis('autocor'...
-        '''
+        """
 
-        self.do_analysis('autocor', **kwargs)
+        self.do_analysis("autocor", **kwargs)
 
     def chain(self, **kwargs):
-        '''
+        """
         Shortcut for do_analysis('chain'...
-        '''
+        """
 
-        self.do_analysis('chain', **kwargs)
+        self.do_analysis("chain", **kwargs)
 
     def posteriors(self, **kwargs):
-        '''
+        """
         Shortcut for do_analysis('posteriors'...
-        '''
+        """
 
-        self.do_analysis('posteriors', **kwargs)
+        self.do_analysis("posteriors", **kwargs)
 
     def mrcorner(self, **kwargs):
-        '''
+        """
         Shortcut for do_analysis('mrcorner'...
-        '''
+        """
 
-        self.do_analysis('mrcorner', **kwargs)
+        self.do_analysis("mrcorner", **kwargs)
 
     def fig6(self, **kwargs):
-        '''
+        """
         Shortcut for do_analysis('fig6'...
-        '''
+        """
 
-        self.do_analysis('fig6', **kwargs)
+        self.do_analysis("fig6", **kwargs)
 
     def fig8(self, **kwargs):
-        '''
+        """
         Shortcut for do_analysis('fig8'...
-        '''
+        """
 
-        self.do_analysis('fig8', **kwargs)
+        self.do_analysis("fig8", **kwargs)
 
     def comparison(self, **kwargs):
-        '''
+        """
         Shortcut for do_analysis('comparison'...
-        '''
+        """
 
-        self.do_analysis('comparison', **kwargs)
+        self.do_analysis("comparison", **kwargs)
 
-    def compare(self, alt, burnin=None, label='result 2'):
-        '''
+    def compare(self, alt, burnin=None, label="result 2"):
+        """
         This method will update the cc attribute to include data from a
         different Beans object, or a different set of analyses, to be able
         to plot both posteriors simultaneously
@@ -3919,7 +4475,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         :param label: label to give the second set of results
 
         :returns: nothing, but updates the cc attribute
-        '''
+        """
 
         # first re-define the main cc object
         self.cc = ChainConsumer()
@@ -3931,7 +4487,9 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                                     self.samples[:, 3] * self.samples[:, 4],
                                     self.samples[:, 5] / self.samples[:, 4]))
 
-        _df = pd.DataFrame(_samples, columns=[PARAM_LATEX[x] for x in self.cc_parameters])
+        _df = pd.DataFrame(
+            _samples, columns=[PARAM_LATEX[x] for x in self.cc_parameters]
+        )
         _chain = Chain(samples=_df, name=self.run_id)
 
         self.cc = ChainConsumer().add_chain(_chain)
@@ -3946,18 +4504,20 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 logger.error('comparison object has no samples, run do_analysis first')
                 return
 
-            _df = pd.DataFrame(alt.samples, columns=[PARAM_LATEX[x] for x in alt.cc_parameters])
+            _df = pd.DataFrame(
+                alt.samples, columns=[PARAM_LATEX[x] for x in alt.cc_parameters]
+            )
             _chain = Chain(samples=_df, name=label)
 
             self.cc.add_chain(_chain)
 
         elif type(alt) == str:
             # read in the parameters from a file
-            if alt[-6:] == 'npy.gz':
+            if alt[-6:] == "npy.gz":
                 # this option will read in parameters from the files
                 # distributed with Johnston et al. 2020 (MNRAS 494, 4576);
                 # see https://data.mendeley.com/datasets/nmb24z6jrp/2
-                f = gzip.GzipFile(alt, 'r')
+                f = gzip.GzipFile(alt, "r")
                 chain = np.load(f)
                 logger.info(
                     'read in array with {} walkers, {} steps and {} parameters from\n  {}'.format(*np.shape(chain),
@@ -3985,7 +4545,9 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             else:
                 breakpoint()
         else:
-            logger.error('can only compare with another Beans object or chains read in from a file')
+            logger.error(
+                "can only compare with another Beans object or chains read in from a file"
+            )
 
         # and finally set all the plot options (have to do this last)
         self.cc.set_override(ChainConfig(**CC_CONFIG))
@@ -3998,7 +4560,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
                 label))
 
     def prune(self, key=None, nwalkers=None, scale=0.0, add_param=None, savefile=None):
-        '''
+        """
         This method will "prune" the walkers to keep only one set of
         solutions. It is necessary that :meth:`Beans.do_analysis` has
         already been called, with the `comparison` option, to identify the
@@ -4014,24 +4576,28 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         :param savefile: name of pickle file to save to
 
         :returns: array of walker positions, dimensions (nwalkers, ndim)
-        '''
+        """
 
-        if not hasattr(self, 'reader'):
-            logger.error('no run results loaded, call do_analysis first')
+        if not hasattr(self, "reader"):
+            logger.error("no run results loaded, call do_analysis first")
             return None
 
         if add_param is not None:
             # here we can optionally add parameters that were previously
             # fixed
-            if (type(add_param) != int):
-                logger.error('please supply an integer number of additional parameters to add to the array')
+            if type(add_param) != int:
+                logger.error(
+                    "please supply an integer number of additional parameters to add to the array"
+                )
                 return None
             elif (add_param < 0) | (self.ndim + add_param < NDIM_MIN + 2) \
                 | (self.ndim + add_param > NDIM_MAX):
                 logger.error('invalid number of additional parameters')
                 return None
             elif scale <= 0.0:
-                logger.error('need to provide a scale>0 to distribute additional values')
+                logger.error(
+                    "need to provide a scale>0 to distribute additional values"
+                )
                 return None
 
         if not hasattr(self, 'model_pred'):
@@ -4046,7 +4612,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
 
         if key is None:
             # if no key is supplied, could just save all the positions
-            logger.info('retaining all walkers from last position')
+            logger.info("retaining all walkers from last position")
             # print ("** ERROR ** no key supplied, don't know which set to keep")
             bad = np.full(self.nwalkers, False)
 
@@ -4093,7 +4659,7 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         can then delete the .h5 file to save disk space
 
         For the moment, this keeps the reader attribute, which I think
-	stores the entire set of samples and blobs, so is maybe not the
+        stores the entire set of samples and blobs, so is maybe not the
         smallest it could be; could remove it prior to saving with delattr,
         although this doesn't seem to help
 
@@ -4123,9 +4689,9 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
             self.do_analysis(['chain'], savefig=True, show=False)
         delattr(self, 'result')
 
-        logger.info('writing Beans object to {}'.format(savefile))
+        logger.info("writing Beans object to {}".format(savefile))
         self.from_archive = True
-        pickle.dump(self, open(savefile, 'wb'))
+        pickle.dump(self, open(savefile, "wb"))
         _pfile_size = os.path.getsize(savefile)
 
         if samples:
@@ -4142,16 +4708,16 @@ persistent anisotropy factor (xi_p), burst anisotropy factor (xi_b)'''.format(
         _h5file = self.run_id + '.h5'
         if os.path.exists(_h5file):
             _h5file_size = os.path.getsize(_h5file)
-            value = input('enter Y[RETURN] to delete .h5 file: ')
-            if (value == 'y') | (value == 'Y'):
+            value = input("enter Y[RETURN] to delete .h5 file: ")
+            if (value == "y") | (value == "Y"):
                 _h5file_size = os.path.getsize(_h5file)
                 os.remove(_h5file)
                 logger.info('{} -> {}, {:.1f} Mb saved'.format(_h5file, savefile, (_h5file_size - _pfile_size) / 1e6))
         else:
-            logger.warning('{} file not found, cannot remove'.format(_h5file))
+            logger.warning("{} file not found, cannot remove".format(_h5file))
             return None
 
-        logger.info('archive complete')
+        logger.info("archive complete")
 
         if samples:
             return savefile, samples_savefile

@@ -1,9 +1,10 @@
-""" Reads data in from ascii files and puts in right format for emcee """
+"""Reads data in from ascii files and puts in right format for emcee"""
 
 from os.path import exists
 
 import numpy as np
 from astropy.io import ascii
+
 
 
 def get_obs(bean, logger, alpha, fluen, pflux):
@@ -72,7 +73,9 @@ def get_obs(bean, logger, alpha, fluen, pflux):
             logger.error("burst data file {} not found".format(bean.burstname))
             return False
 
-        burstdata = ascii.read(bean.burstname, format='tab', header_start=None, data_start=0)
+        burstdata = ascii.read(
+            bean.burstname, format="tab", header_start=None, data_start=0
+        )
         _n_cols = len(burstdata.columns)
         assert (_n_cols >= 5) or ((bean.obsname is None) & (_n_cols >= 9))
 
@@ -82,35 +85,40 @@ def get_obs(bean, logger, alpha, fluen, pflux):
         bean.tdel = (bean.bstart[1:] - bean.bstart[:-1]) * 24.
         bean.numburstsobs = len(bean.bstart)
         bean.cmpr_fluen = fluen
-        bean.fluen = np.array(burstdata['col2'])
-        bean.fluene = np.array(burstdata['col3'])
-        bean.ifluen = bean.fluen > 0.
+        bean.fluen = np.array(burstdata["col2"])
+        bean.fluene = np.array(burstdata["col3"])
+        bean.ifluen = bean.fluen > 0.0
         bean.cmpr_alpha = alpha
         bean.cmpr_pflux = pflux
         # new capability with optional peak fluxes
         bean.non_pre, bean.pre = [], []
         if (_n_cols >= 7) & (bean.obsname is not None):
-            bean.bpflux = np.array(burstdata['col4'])
-            bean.bpfluxe = np.array(burstdata['col5'])
-            bean.pre_flag = np.array(burstdata['col6'])
+            bean.bpflux = np.array(burstdata["col4"])
+            bean.bpfluxe = np.array(burstdata["col5"])
+            bean.pre_flag = np.array(burstdata["col6"])
             # when originally implemented these two arrays were only set if cmpr_pflux also was set
             # could implement the MINBAR definitions for the PRE flag here
             bean.non_pre = np.where((bean.pre_flag == 1) & (bean.bpflux > 0.0))[0]
             bean.pre = np.where((bean.pre_flag == 2) & (bean.bpflux > 0.0))[0]
-            bean.alpha = np.array(burstdata['col7'])
-            bean.alphae = np.array(burstdata['col8'])
+            bean.alpha = np.array(burstdata["col7"])
+            bean.alphae = np.array(burstdata["col8"])
         else:
-            bean.bpflux, bean.bpfluxe = np.zeros(bean.numburstsobs), np.zeros(bean.numburstsobs)
+            bean.bpflux, bean.bpfluxe = (
+                np.zeros(bean.numburstsobs),
+                np.zeros(bean.numburstsobs),
+            )
             bean.cmpr_pflux = False
-            bean.alpha = np.array(burstdata['col4'])
-            bean.alphae = np.array(burstdata['col5'])
+            bean.alpha = np.array(burstdata["col4"])
+            bean.alphae = np.array(burstdata["col5"])
         if np.any(~bean.ifluen):
-            if np.any(bean.alpha[~bean.ifluen] > 0.):
-                logger.warning('nonzero alphas despite missing fluences will be ignored in fit')
+            if np.any(bean.alpha[~bean.ifluen] > 0.0):
+                logger.warning(
+                    "nonzero alphas despite missing fluences will be ignored in fit"
+                )
         bean.ifluen = np.where(bean.ifluen)[0]
 
     else:
-        logger.warning('skipping read of burst data, assuming no bursts observed')
+        logger.warning("skipping read of burst data, assuming no bursts observed")
         bean.numburstsobs = 0
         # if there's no burst data, define the start time as the first observation instead
 
@@ -133,24 +141,23 @@ def get_obs(bean, logger, alpha, fluen, pflux):
         tobs = np.array(tobs)
         tobs_err = 0.5 * (ta_2 - ta_1)  # calculate an error
         tobs_err = np.array(tobs_err)
-        pflux = np.array(obsdata['col3'])
-        pfluxe = np.array(obsdata['col4'])
+        pflux = np.array(obsdata["col3"])
+        pfluxe = np.array(obsdata["col4"])
 
         # Check the arrays are sorted here
         _i = np.argsort(tobs)
         if not np.all(_i == np.arange(len(tobs))):
-            logger.warning('input observation data is not sorted, fixing')
+            logger.warning("input observation data is not sorted, fixing")
             tobs = tobs[_i]
             pflux = pflux[_i]
             pfluxe = pfluxe[_i]
 
         # Bolometric correction:
-
+        # TODO: Apply bolometric correction to subset of bursts, or apply different bc values to different bursts
         bean.pflux = pflux * bean.bc
         bean.pfluxe = pfluxe * bean.bc
 
         if bean.burstname is not None:
-
             # Define reference time as day of first burst/epoch, or day of
             # first observation, unless it's already been defined (e.g. read
             # in from the config file)
@@ -180,7 +187,9 @@ def get_obs(bean, logger, alpha, fluen, pflux):
             bean.yerr = bstart_err
             if bean.cmpr_fluen:
                 bean.y = np.concatenate((bean.y, bean.fluen[bean.ifluen]), axis=0)
-                bean.yerr = np.concatenate((bean.yerr, bean.fluene[bean.ifluen]), axis=0)
+                bean.yerr = np.concatenate(
+                    (bean.yerr, bean.fluene[bean.ifluen]), axis=0
+                )
             if bean.cmpr_alpha:
                 bean.y = np.concatenate((bean.y, bean.alpha[1:][bean.ifluen[1:] - 1]), axis=0)
                 bean.yerr = np.concatenate((bean.yerr, bean.alphae[1:][bean.ifluen[1:] - 1]), axis=0)
@@ -193,7 +202,8 @@ def get_obs(bean, logger, alpha, fluen, pflux):
             bean.ly = len(bean.y)
             assert bean.ly == len(bean.yerr)
 
-            print("""
+            print(
+                """
 Burst data read from {}:
   {} bursts ({} fluences, {} peak fluxes & {} alphas) between
   MJD {}-{}""".format(bean.burstname,
@@ -203,14 +213,15 @@ Burst data read from {}:
         else:
             # if there's no burst data, define the tref in a different way
             # (time of peak of outburst)
-            if not hasattr(bean, 'tref'):
+            if not hasattr(bean, "tref"):
                 bean.tref = tobs[np.argmax(bean.pflux)]
             # bstart0 = tobs[np.argmax(pflux)]
 
             bean.bstart, bean.fluen, bean.y, bean.yerr = None, None, None, None
             # bstart0 = min(tobs)
 
-        print("""
+        print(
+            """
 Observation data read from {}:
   {} persistent flux measurements covering
   MJD {}-{}, {:.2f}% duty cycle\n""".format(bean.obsname, len(tobs),
@@ -224,12 +235,12 @@ Observation data read from {}:
         # Note that no bolometric correction is applied to the persistent
         # fluxes, they're assumed bolometric
 
-        tobs = burstdata['col1']
+        tobs = burstdata["col1"]
         tobs_err = np.ones(len(tobs)) * 0.5
-        bean.pflux = np.array(burstdata['col6'])
-        bean.pfluxe = np.array(burstdata['col7'])
-        bean.tdel = np.array(burstdata['col8'])
-        bean.tdele = np.array(burstdata['col9'])
+        bean.pflux = np.array(burstdata["col6"])
+        bean.pfluxe = np.array(burstdata["col7"])
+        bean.tdel = np.array(burstdata["col8"])
+        bean.tdele = np.array(burstdata["col9"])
 
         bean.numburstssim = len(tobs)
 
@@ -269,7 +280,6 @@ Burst ensemble data read from {}:
 
     gti_checking = bean.gtiname is not None
     if gti_checking:
-
         # Read in the gtis (required arrays are st (start time) and et (end time) of times telescope IS observing (indexes need to match)
         # gtis should be in MJD
         if not exists(bean.gtiname):
@@ -288,7 +298,9 @@ Burst ensemble data read from {}:
 
     elif bean.train:
         # only relevant to bursttrain mode
-        logger.info("you have not supplied a GTI file, so no GTI checking will be performed.")
+        logger.info(
+            "you have not supplied a GTI file, so no GTI checking will be performed."
+        )
 
         bean.st, bean.et = None, None
 

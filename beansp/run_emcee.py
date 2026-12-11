@@ -5,8 +5,9 @@ import h5py
 import numpy as np
 
 
-def set_initial_positions(theta, nwalkers, prior, scale=1e-4):
-    '''
+
+def set_initial_positions(bean, theta, nwalkers, prior, scale=1e-4):
+    """
     Distribute the initial positions for the walkers around the supplied theta value,
     making sure they're consistent with the prior
 
@@ -16,12 +17,12 @@ def set_initial_positions(theta, nwalkers, prior, scale=1e-4):
     :param scale: Gaussian spread of the values in each dimension
 
     :return: list of nwalkers positions
-    '''
+    """
 
     ndim = len(theta)
     pos = np.array([theta + scale * np.random.randn(ndim) for i in range(nwalkers)])
 
-    valid = np.array([prior(pos[i]) != -np.inf for i in range(nwalkers)])
+    valid = np.array([prior(bean, pos[i]) != -np.inf for i in range(nwalkers)])
 
     print(
         'Initial walker positions within {} of supplied parameter vector, checking for consistency with prior...'.format(
@@ -36,13 +37,29 @@ def set_initial_positions(theta, nwalkers, prior, scale=1e-4):
     return list(pos)
 
 
-def runemcee(nwalkers, nsteps, theta, lnprob, prior, x, y, yerr, run_id,
-             restart, threads, stretch_a, pos=None, **kwargs):
+def runemcee(
+    bean,
+    nwalkers,
+    nsteps,
+    theta,
+    lnprob,
+    prior,
+    x,
+    y,
+    yerr,
+    run_id,
+    restart,
+    threads,
+    stretch_a,
+    pos=None,
+    **kwargs,
+):
     """
     Function to initilise and run emcee.
     Removed the redundant parameter ndim, which can be determined from the
     theta parameter array
 
+    :param bean: Bean object containing all data about current run
     :param nwalkers: number of walkers for the emcee run
     :param nsteps: number of MCMC steps to run
     :param theta: parameter tuple, with *X*, *Z*, *Q_b*, *d*, *xi_b*,
@@ -71,14 +88,16 @@ def runemcee(nwalkers, nsteps, theta, lnprob, prior, x, y, yerr, run_id,
 
     # This section now defines the initial walker positions and next defines the chain and runs emcee.
 
-    print("\n# ---------------------------------------------------------------------------#")
+    print(
+        "\n# ---------------------------------------------------------------------------#"
+    )
 
     # define the dtype of the blobs
     # this refers to the 2nd and subsequent parameters returned by lnprob;
     # in our case the prior probability and the full model result, encoded
     # as ASCII
 
-    dtype = [("lnprior", float), ("model", h5py.string_dtype(encoding='ascii'))]
+    dtype = [("lnprior", float), ("model", h5py.string_dtype(encoding="ascii"))]
 
     # use emcee backend to save as a HD5 file
     # see https://emcee.readthedocs.io/en/stable/user/backends
@@ -102,10 +121,17 @@ def runemcee(nwalkers, nsteps, theta, lnprob, prior, x, y, yerr, run_id,
     # implement multiprocessing following the simple example here:
     # https://emcee.readthedocs.io/en/stable/tutorials/parallel
     with Pool(processes=threads) as pool:
-
-        sampler = emcee.EnsembleSampler(nwalkers, ndim, lnprob,
-                                        args=(x, y, yerr), backend=reader, blobs_dtype=dtype, pool=pool,
-                                        moves=emcee.moves.StretchMove(a=stretch_a), **kwargs)
+        sampler = emcee.EnsembleSampler(
+            nwalkers,
+            ndim,
+            lnprob,
+            args=(x, y, yerr),
+            backend=reader,
+            blobs_dtype=dtype,
+            pool=pool,
+            moves=emcee.moves.StretchMove(a=stretch_a),
+            **kwargs,
+        )
 
         # We'll track how the average autocorrelation time estimate changes
         index = 0
@@ -127,13 +153,15 @@ def runemcee(nwalkers, nsteps, theta, lnprob, prior, x, y, yerr, run_id,
         else:
             # set the intial position of the walkers
             # pos = [theta + 1e-4*np.random.randn(ndim) for i in range(nwalkers)]
-            pos = set_initial_positions(theta, nwalkers, prior)
+            pos = set_initial_positions(bean, theta, nwalkers, prior)
 
-        print("# ---------------------------------------------------------------------------#")
+        print(
+            "# ---------------------------------------------------------------------------#"
+        )
 
-        for sample in sampler.sample(pos, iterations=nsteps,
-                                     progress=True, progress_kwargs={'desc': run_id}):
-
+        for sample in sampler.sample(
+            pos, iterations=nsteps, progress=True, progress_kwargs={"desc": run_id}
+        ):
             # Only check convergence every few steps
             if sampler.iteration % conv_check_interval:
                 # skip the remaining part of this loop
@@ -165,10 +193,10 @@ def runemcee(nwalkers, nsteps, theta, lnprob, prior, x, y, yerr, run_id,
             converged = np.all(tau * 100 < sampler.iteration)
             converged &= np.all(np.abs(old_tau - tau) / tau < 0.01)
             if converged:
-                print('...sampling complete! Chains are converged')
+                print("...sampling complete! Chains are converged")
                 break
             old_tau = tau
 
-        print('...sampling complete! ** WARNING ** chains may not be converged.')
+        print("...sampling complete! ** WARNING ** chains may not be converged.")
 
     return sampler
